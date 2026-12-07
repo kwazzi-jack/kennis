@@ -342,3 +342,22 @@ def test_a_removal_that_swept_in_a_hand_edit_offers_only_what_it_removed(
     assert [
         one.title for one in removed_in(Repository(context.corpus_root), removal)
     ] == ["later"]
+
+
+def test_a_return_to_what_the_index_holds_says_nothing_of_indexing(
+    corpus: tuple[Context, str], run: CliRunner
+):
+    """Trial 5.9 (#726): returning and then returning back left the corpus
+    as the index was built, and the command still said to run `kennis
+    corpus index`, which `corpus status` did not."""
+    context, point = corpus
+    before = head(context)
+    assert run.invoke(main, ["corpus", "index"]).exit_code == 0
+    away = run.invoke(main, ["corpus", "return", point, "-y"])
+    assert "kennis corpus index" in away.output, away.output
+
+    back = run.invoke(main, ["corpus", "return", before, "-y"])
+
+    assert back.exit_code == 0, back.output
+    assert "Returned" in back.output
+    assert "kennis corpus index" not in back.output

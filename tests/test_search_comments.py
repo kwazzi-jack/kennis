@@ -423,7 +423,9 @@ def test_the_window_quotes_the_selection_over_the_comment(
 def test_the_window_offers_the_annotation_to_edit_and_its_tags(window: TestClient):
     found = card(window, "solver interval")
 
-    entries = [entry.get("href") for entry in found.select(".bookmark-items a")]
+    entries = [entry.get("href") for entry in found.select(".hit-head details.menu a")]
+    shown = [control.get("href") for control in found.select(".hit-actions > a")]
+    assert "/annotations/0000000a" in shown
     assert "/annotations/0000000a" in entries
     assert not any(str(entry).startswith("/tags/add") for entry in entries)
     assert not found.select(".copy-citation")

@@ -947,3 +947,18 @@ def test_a_docs_page_with_no_version_says_how_to_name_one(
 
     assert result.exit_code != 0
     assert "--version" in result.output
+
+
+def test_move_names_the_document_by_its_place_in_the_corpus(
+    corpus: Path, run: CliRunner, tmp_path: Path
+):
+    """Trial 4.6 (#726): "Moved r9lyhkevk4  archive/Pearson copy.md" left
+    out `notes/`, where `corpus list` names a document by its place in the
+    corpus (#707)."""
+    added(run, a_source(tmp_path, "trees.md"))
+    handle = identifier_of(only_document(corpus))
+
+    result = run.invoke(main, ["corpus", "move", handle, "--group", "botany"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == f"Moved {handle}  notes/botany/trees.md"

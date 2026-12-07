@@ -9,7 +9,7 @@
     <tr class="state-{{ row.state }}">
       <td class="started">{{ row.started }}</td>
       <td><a href="/job/{{ row.job_id }}">{{ row.kind }}</a></td>
-      <td class="role-muted">{{ row.state }}</td>
+      <td class="role-muted">{{ row.state }}{% if row.outcome %}: {{ row.outcome }}{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

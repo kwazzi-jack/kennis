@@ -113,3 +113,15 @@ def test_the_block_stays_within_its_token_budget():
     )
 
     assert len(said) < 8000, f"the block is {len(said)} characters"
+
+
+def test_the_block_says_a_search_that_finds_nothing_may_mean_it_is_not_held():
+    """GitHub issue #12 (Brian, 2026-12-02): an agent that searched the
+    wrong collection gave up; one that searched them all and found nothing
+    should say kennis may not hold it, and suggest adding a source, rather
+    than answer from general knowledge as if kennis had."""
+    block = " ".join(instructions_for([]).split())
+
+    assert "may not hold it" in block
+    assert "never answer from general knowledge" in block
+    assert "suggest the user add a source" in block

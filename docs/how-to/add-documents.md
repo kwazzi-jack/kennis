@@ -40,6 +40,36 @@ arXiv gives for an arXiv identifier and the DOI's registry for a DOI, asked
 through doi.org once the paper's text is in hand. Override a derived
 citekey with `--citekey`, and a detected title with `--title`.
 
+### A paper with no published identifier
+
+A draft, a proposal or a report that has no arXiv identifier, DOI or
+bibcode is given one of your own: `local:` and a name in lowercase letters
+and digits joined by hyphens. Nothing outside kennis describes such a
+paper, so give its title and its entry type too:
+
+```
+kennis corpus add proposal.pdf -l --identifier local:welman-phd-proposal \
+  --title "PhD proposal" --entry-type unpublished
+```
+
+Adding the same `local:` name again is the same paper, whatever its text,
+and is reported as unchanged. `kennis read local:welman-phd-proposal`
+finds it by that name. In the window, choose **Add from: PDF** on the
+Paper tab and write the `local:` name as its identifier.
+
+### Entry types
+
+Every paper records what it is, in biblatex's entry types - `article`,
+`inproceedings`, `book`, `incollection`, `thesis`, `report`, `online`,
+`misc`, `unpublished` and the rest of biblatex's list - so that a citation
+can say so. Unless you give one, it is taken from the paper's source, in
+this order: its `.bib` entry's own type; the DOI registry's; `online` for
+an arXiv paper with neither. Give `--entry-type` to set or correct it (the
+window's Paper tab has the same choice). BibTeX's names are refused with
+biblatex's name for them: `phdthesis` is `thesis`.
+
+### A paper kennis may not fetch
+
 A paper with no copy kennis may fetch - behind a publisher, or an arXiv
 paper arXiv has no rendering of - is refused, with its page named. On a
 terminal, `corpus add` then asks for each one: follow the page, download the
@@ -108,7 +138,9 @@ both:
 kennis corpus add paper.pdf -l --keep-original
 ```
 
-Or set `corpus.keep_original = true` to make it the default.
+Or set `corpus.keep_original = true` to make it the default. In the
+window, the Paper and Files tabs have a "Keep the original file" box, ticked
+when the setting is on, which decides for that add.
 
 ## Figures
 

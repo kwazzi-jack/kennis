@@ -66,7 +66,12 @@ def describe_diagnostic(detail: DiagnosticDetail) -> str:
                 f"found nothing{beneath}"
             )
         case PassagesCutShort(
-            model=model, limit=limit, count=count, total=total, shortened=shortened
+            collection=collection,
+            model=model,
+            limit=limit,
+            count=count,
+            total=total,
+            shortened=shortened,
         ):
             who = (
                 "kennis shortened them so the request is not refused"
@@ -74,7 +79,8 @@ def describe_diagnostic(detail: DiagnosticDetail) -> str:
                 else "it reads only their beginning"
             )
             return (
-                f"{count} of {total} passages embedded are longer than {model} "
+                f"{count} of {total} {collection} passages embedded are longer "
+                f"than {model} "
                 f"reads ({limit} tokens): {who}, so a meaning search does not "
                 "see their end, while the keyword search reads all of it"
             )

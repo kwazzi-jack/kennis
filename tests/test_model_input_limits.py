@@ -228,6 +228,7 @@ def test_openai_is_never_sent_more_bytes_than_it_reads_tokens(tmp_path: Path):
         one.detail for one in diagnostics if isinstance(one.detail, PassagesCutShort)
     ]
     assert cut == PassagesCutShort(
+        collection="notes",
         model="text-embedding-3-large",
         limit=8192,
         count=1,
@@ -269,6 +270,7 @@ def test_nothing_is_said_when_every_passage_fits(tmp_path: Path):
 
 def test_the_warning_says_who_reads_what():
     detail = PassagesCutShort(
+        collection="literature",
         model="BAAI/bge-small-en-v1.5",
         limit=512,
         count=904,
@@ -278,12 +280,14 @@ def test_the_warning_says_who_reads_what():
 
     said = describe_diagnostic(detail)
 
-    assert "904 of 11748" in said
+    assert "904 of 11748 literature passages" in said
     assert "BAAI/bge-small-en-v1.5" in said
     assert "512 tokens" in said
     assert "keyword search reads all of it" in said
     assert "kennis shortened" in describe_diagnostic(
-        PassagesCutShort(model="m", limit=8192, count=1, total=2, shortened=True)
+        PassagesCutShort(
+            collection="notes", model="m", limit=8192, count=1, total=2, shortened=True
+        )
     )
 
 

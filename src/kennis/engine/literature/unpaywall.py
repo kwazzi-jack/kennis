@@ -21,7 +21,7 @@ from urllib.parse import quote
 import httpx
 
 from kennis import __version__
-from kennis.engine.bounded import get_bounded
+from kennis.engine.bounded import TooLarge, TooSlow, get_bounded
 
 _API: Final = "https://api.unpaywall.org/v2/{doi}"
 _USER_AGENT: Final = f"kennis/{__version__} (+https://github.com/kwazzi-jack/kennis)"
@@ -36,6 +36,10 @@ class OpenCopies:
     published: str | None = None
     # The authors' accepted manuscript. Offered, never fetched unasked.
     accepted: str | None = None
+    # Why Unpaywall gave no answer, when it gave none: then whether it knows
+    # an open copy is not known, which is not the same as knowing none
+    # (#721). A 404 is an answer: Unpaywall has no record of the DOI.
+    unanswered: str | None = None
 
 
 def open_copy_of(
@@ -45,7 +49,8 @@ def open_copy_of(
 
     Empty for every reason there are none - no open copy, only a preprint,
     an unknown DOI, or Unpaywall unreachable - because each leaves the
-    reader with the same remedy: their own copy.
+    reader with the same remedy: their own copy. Only `unanswered` tells
+    the last apart, because it alone is not a fact about the paper.
     """
     owned = client is None
     active = client or httpx.Client(
@@ -60,8 +65,21 @@ def open_copy_of(
         )
         response.raise_for_status()
         body = response.json()
-    except (httpx.HTTPError, ValueError):
-        return OpenCopies()
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        return OpenCopies(
+            unanswered=None if status == 404 else f"answered HTTP {status}"
+        )
+    # Fixed words for these two: their message quotes the address, which
+    # carries the reader's email.
+    except TooLarge:
+        return OpenCopies(unanswered="answered at more length than kennis reads")
+    except TooSlow:
+        return OpenCopies(unanswered="answered too slowly for kennis to wait")
+    except httpx.HTTPError as error:
+        return OpenCopies(unanswered=f"could not be reached: {error}")
+    except ValueError:
+        return OpenCopies(unanswered="answered with something that is not JSON")
     finally:
         if owned:
             active.close()

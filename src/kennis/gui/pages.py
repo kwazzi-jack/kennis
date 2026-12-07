@@ -35,7 +35,7 @@ from kennis.engine.context.notes import bundle_documents
 from kennis.engine.context.reset import BundleReset
 from kennis.engine.context.sync import BundleSync
 from kennis.engine.corpus.add import AddOutcome, AddReport
-from kennis.engine.corpus.collection import Collection
+from kennis.engine.corpus.collection import Collection, resolve_in
 from kennis.engine.corpus.copying import COPY_ORIGIN_SCHEME
 from kennis.engine.corpus.document import Document, DocumentFacts
 from kennis.engine.corpus.ids import derive_id, natural_key_for_docs
@@ -81,6 +81,7 @@ from kennis.holdings import (
     Holding,
     contents_of,
     document_marks,
+    held_contents,
 )
 from kennis.operations import BundleIndexBuild, IndexBuild
 from kennis.render.backup import describe_written
@@ -106,6 +107,7 @@ from kennis.render.html import (
     PassageHtml,
     RunOf,
     headings_of,
+    is_arxiv_page_itself,
     is_trusted,
     passage_html,
     query_pattern,
@@ -1069,7 +1071,9 @@ def shown_document(
     what lets a document be read when its collection has none.
     """
     held = Collection(root=corpus_root, name=collection)
-    document = held.resolve(document_id)
+    document = resolve_in(
+        held_contents(corpus_root, collection), document_id, collection=collection
+    )
     frontmatter = document.frontmatter
     anchor = _anchor(document)
     group = _group_of(corpus_root, collection, anchor)
@@ -1129,7 +1133,7 @@ def _original_of(
     identifier = origin.removeprefix(COPY_ORIGIN_SCHEME)
     for name in COLLECTION_NAMES:
         try:
-            Collection(root=corpus_root, name=name).resolve(identifier)
+            resolve_in(held_contents(corpus_root, name), identifier, collection=name)
         except DocumentNotFound:
             continue
         return identifier, f"/document/{name}/{identifier}"
@@ -1257,7 +1261,7 @@ def _refers_remotely(markdown: str, trusted_hosts: frozenset[str]) -> bool:
     the document twice.
     """
     return any(
-        not is_trusted(address, trusted_hosts)
+        not is_trusted(address, trusted_hosts) and not is_arxiv_page_itself(address)
         for address in _REMOTE_REFERENCE.findall(markdown)
     )
 

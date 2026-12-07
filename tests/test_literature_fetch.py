@@ -14,6 +14,7 @@ import re
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 
 from kennis.engine.literature.fetch import PaperText, convert_arxiv_html, fetch_paper
 
@@ -325,3 +326,136 @@ def test_a_nested_list_has_one_marker_per_item_too():
     markers = items_of(convert_arxiv_html(html, PAGE))
 
     assert markers == ["* Outer.", "+ Inner."]
+
+
+# ---------------------------------------------------------------------------
+# A numbered equation is display maths, not a table (#737)
+# ---------------------------------------------------------------------------
+# LaTeXML's shapes, from arXiv's rendering of 1812.06162 on 2026-12-01, with
+# the TeX made up: a table per equation or group, a row per line, pads either
+# side, the number in a cell of its own, and an aligned line's halves in
+# cells of their own. Written as a paper's markdown, the table split an
+# equation holding `|` into cells and was never centred.
+
+
+def equation_cell(tex: str, display: str = "block") -> str:
+    return (
+        '<td class="ltx_eqn_cell ltx_align_center">'
+        f'<math alttext="{tex}" display="{display}">MATHML</math></td>'
+    )
+
+
+def number_cell(number: str) -> str:
+    return (
+        '<td class="ltx_eqn_cell ltx_eqn_eqno ltx_align_middle ltx_align_right">'
+        f'<span class="ltx_tag ltx_tag_equation ltx_align_right">({number})</span></td>'
+    )
+
+
+PADS = (
+    '<td class="ltx_eqn_cell ltx_eqn_center_padleft"></td>',
+    '<td class="ltx_eqn_cell ltx_eqn_center_padright"></td>',
+)
+
+
+def row(cells: str, number: str | None) -> str:
+    numbered = number_cell(number) if number else ""
+    return (
+        f'<tr class="ltx_equation ltx_eqn_row ltx_align_baseline">{PADS[0]}{cells}'
+        f"{PADS[1]}{numbered}</tr>"
+    )
+
+
+def aligned_row(left: str, right: str, number: str | None) -> str:
+    left_maths = (
+        f'<math alttext="\\displaystyle {left}" display="inline">M</math>'
+        if left
+        else ""
+    )
+    cells = (
+        f'<td class="ltx_td ltx_align_right ltx_eqn_cell">{left_maths}</td>'
+        '<td class="ltx_td ltx_align_left ltx_eqn_cell">'
+        f'<math alttext="\\displaystyle {right}" display="inline">M</math></td>'
+    )
+    return f"<tbody>{row(cells, number)}</tbody>"
+
+
+def paper_with(table: str) -> str:
+    return (
+        '<html><body><article class="ltx_document"><p>Before.</p>'
+        f"{table}<p>After.</p></article></body></html>"
+    )
+
+
+def maths_blocks(markdown: str) -> list[str]:
+    from kennis.render.html import to_html
+
+    drawn = BeautifulSoup(to_html(markdown), "html.parser")
+    assert drawn.select("table") == [], markdown
+    return [block.get_text() for block in drawn.select(".math.display")]
+
+
+def test_a_numbered_equation_is_display_maths_with_its_number():
+    table = (
+        '<table class="ltx_equation ltx_eqn_table"><tbody>'
+        f"{row(equation_cell('L=a-\\epsilon|G|^{2}'), '2.5')}</tbody></table>"
+    )
+
+    markdown = convert_arxiv_html(paper_with(table), PAGE_URL)
+
+    assert maths_blocks(markdown) == ["L=a-\\epsilon|G|^{2}\\tag{2.5}"]
+    assert "Before." in markdown and "After." in markdown
+
+
+def test_an_unnumbered_equation_has_no_tag():
+    table = (
+        '<table class="ltx_equation ltx_eqn_table"><tbody>'
+        f"{row(equation_cell('x=1'), None)}</tbody></table>"
+    )
+
+    assert maths_blocks(convert_arxiv_html(paper_with(table), PAGE_URL)) == ["x=1"]
+
+
+def test_an_aligned_group_with_one_number_stays_aligned():
+    table = (
+        '<table class="ltx_equationgroup ltx_eqn_align ltx_eqn_table">'
+        f"{aligned_row('E[G]', '=G', None)}{aligned_row('|C|', '=S/B', '2.2')}</table>"
+    )
+
+    (block,) = maths_blocks(convert_arxiv_html(paper_with(table), PAGE_URL))
+
+    assert block == (
+        "\\begin{aligned}\\displaystyle E[G] & \\displaystyle =G \\\\ "
+        "\\displaystyle |C| & \\displaystyle =S/B\\end{aligned}\\tag{2.2}"
+    )
+
+
+def test_a_group_numbering_each_line_keeps_every_number():
+    """KaTeX takes one tag per display, so each numbered line is its own."""
+    table = (
+        '<table class="ltx_equationgroup ltx_eqn_eqnarray ltx_eqn_table">'
+        f"{aligned_row('a', '=b', '3.1')}{aligned_row('c', '=d', '3.2')}</table>"
+    )
+
+    blocks = maths_blocks(convert_arxiv_html(paper_with(table), PAGE_URL))
+
+    assert blocks == [
+        "\\displaystyle a \\displaystyle =b\\tag{3.1}",
+        "\\displaystyle c \\displaystyle =d\\tag{3.2}",
+    ]
+
+
+def test_a_continued_line_keeps_its_place_in_the_alignment():
+    """A second line starting at the relation has an empty left cell; it is
+    a column all the same, or the line is set flush with the left sides."""
+    table = (
+        '<table class="ltx_equationgroup ltx_eqn_align ltx_eqn_table">'
+        f"{aligned_row('S', '=a', None)}{aligned_row('', '=b+c', '2.3')}</table>"
+    )
+
+    (block,) = maths_blocks(convert_arxiv_html(paper_with(table), PAGE_URL))
+
+    assert block == (
+        "\\begin{aligned}\\displaystyle S & \\displaystyle =a \\\\ & "
+        "\\displaystyle =b+c\\end{aligned}\\tag{2.3}"
+    )

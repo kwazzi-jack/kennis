@@ -1,0 +1,19 @@
+{# The one menu (#739). A `<details>` whose summary is a visible button,
+   so it opens by a click or the keyboard with no script, and whose
+   entries are links or forms' buttons, so each works without one;
+   `static/menu.js` adds right-click, placing it inside the window, arrow
+   keys and Escape. Opaque and raised by the layout. Its head names what
+   it acts on, because right-click opens it away from that name (A1).
+
+   An entry needing more input is a link to a dialog, never a form inside
+   the menu. Called as `{% call menu(label, head) %}entries{% endcall %}`;
+   each entry carries `class="item"` and `role="menuitem"`. #}
+{% macro menu(label, head) %}
+<details class="menu">
+<summary class="menu-button" aria-label="{{ label }}" aria-haspopup="menu">{{ icon("ellipsis") }}</summary>
+<div class="menu-items" role="menu" aria-label="{{ label }}">
+<p class="menu-head" role="presentation">{{ head }}</p>
+{{ caller() }}
+</div>
+</details>
+{% endmacro %}

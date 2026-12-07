@@ -1,0 +1,20 @@
+{# The tags a dialog writes (#50 item 4, #739 E): a field for names typed,
+   which the engine checks as they are typed (`/tags/check`), and the tags
+   in use as boxes to tick, each in its colour with its count. Both carry
+   `field`, so a form posted without a script sends what was ticked and
+   typed alike, and the route joins them. `tagpick.js` hides the boxes the
+   typed name does not match. #}
+{% macro tag_picker(field, in_use, help, help_id, ticked=(), typed="") %}
+<label class="labelled"><span class="name">{{ tag_names_label }}</span><input type="text" class="tag-names" name="{{ field }}" value="{{ typed }}" placeholder="{{ tag_names_hint }}" aria-describedby="{{ help_id }}" autocomplete="off" autofocus hx-get="/tags/check" hx-trigger="input changed delay:250ms" hx-target="#tag-check" hx-swap="innerHTML" hx-sync="this:replace"></label>
+<p class="role-muted" id="{{ help_id }}">{{ help }}</p>
+<div id="tag-check" class="tag-check" aria-live="polite"></div>
+{% if in_use %}
+<fieldset class="tag-picker">
+  <legend>{{ tags_in_use_label }}</legend>
+  <ul>
+    {% for tag in in_use %}<li {{ tag_paint(tag.colour) }}><label><input type="checkbox" name="{{ field }}" value="{{ tag.name }}"{% if tag.name in ticked %} checked{% endif %}><span>{{ tag.name }}</span><span class="count" title="{{ tag_count_title }}">{{ tag.count }}</span></label></li>{% endfor %}
+  </ul>
+  <p class="role-muted tag-picker-none" hidden>{{ no_tag_matches }}</p>
+</fieldset>
+{% endif %}
+{% endmacro %}

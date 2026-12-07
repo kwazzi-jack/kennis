@@ -1448,3 +1448,194 @@ def test_a_url_naming_the_paper_or_nothing_is_taken_as_stated(
     )
 
     assert report.outcomes[0].outcome is Outcome.ADDED
+
+
+# ---------------------------------------------------------------------------
+# What the paper is, in biblatex's entry types (#728)
+# ---------------------------------------------------------------------------
+
+
+def registry_typed(csl_type: str) -> httpx.Client:
+    """doi.org answering for slaf009 with the CSL `type` given."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "doi.org" and request.url.path != "/robots.txt":
+            return httpx.Response(
+                200,
+                json={
+                    "DOI": "10.1093/mnrasl/slaf009",
+                    "type": csl_type,
+                    "title": "Mining the time axis with TRON",
+                    "author": [{"family": "Smirnov", "given": "O M"}],
+                    "issued": {"date-parts": [[2025]]},
+                },
+            )
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def a_markdown_paper(tmp_path: Path) -> Path:
+    document = tmp_path / "paper.md"
+    document.write_text("# Heading\n\nThe text.\n", encoding="utf-8")
+    return document
+
+
+def test_an_arxiv_paper_is_online(papers: Collection):
+    add_literature(papers, ["2409.19750"], arxiv=arxiv_client())
+
+    assert only(papers).bib.entry_type == "online"
+
+
+def test_the_registry_s_type_is_kept(papers: Collection, tmp_path: Path):
+    add_literature(
+        papers,
+        [str(a_markdown_paper(tmp_path))],
+        AddOptions(identifier="doi:10.1093/mnrasl/slaf009"),
+        arxiv=registry_typed("article-journal"),
+    )
+
+    assert only(papers).bib.entry_type == "article"
+
+
+def test_a_bib_entry_s_type_wins_over_the_registry_s(
+    papers: Collection, tmp_path: Path
+):
+    bib = tmp_path / "refs.bib"
+    bib.write_text(
+        "@inproceedings{x,\n title={My Own Title},\n doi={10.1093/mnrasl/slaf009},\n"
+        f" file={{{a_markdown_paper(tmp_path)}}}\n}}\n",
+        encoding="utf-8",
+    )
+
+    add_literature(papers, [str(bib)], arxiv=registry_typed("article-journal"))
+
+    assert only(papers).bib.entry_type == "inproceedings"
+
+
+def test_the_reader_s_entry_type_wins_over_every_other(
+    papers: Collection, tmp_path: Path
+):
+    add_literature(
+        papers,
+        [str(a_markdown_paper(tmp_path))],
+        AddOptions(identifier="doi:10.1093/mnrasl/slaf009", entry_type="report"),
+        arxiv=registry_typed("article-journal"),
+    )
+
+    assert only(papers).bib.entry_type == "report"
+
+
+# ---------------------------------------------------------------------------
+# With no network, a refusal says the network was not reached (#721)
+# ---------------------------------------------------------------------------
+
+
+def nowhere() -> httpx.Client:
+    """A machine with no network: every request fails to connect."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("name resolution failed", request=request)
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def answering(status: int) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(status)
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_an_arxiv_paper_with_no_network_says_arxiv_was_not_reached(
+    papers: Collection,
+):
+    report = add_literature(papers, ["2409.19750"], arxiv=nowhere())
+
+    (outcome,) = report.outcomes
+    assert outcome.outcome is Outcome.FAILED
+    assert isinstance(outcome.refusal, NoArxivText)
+    assert outcome.refusal.unreached
+    words = describe_refusal(outcome.refusal)
+    assert "arXiv could not be reached" in words
+    assert "has no rendering" not in words
+    assert "--identifier '2409.19750'" in words
+
+
+@pytest.mark.parametrize("status", [404, 406])
+def test_an_arxiv_paper_arxiv_answered_for_was_reached(papers: Collection, status: int):
+    """A 406 is arXiv's throttle and a 404 its absence: both are answers."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/html/" in str(request.url):
+            return httpx.Response(status)
+        return httpx.Response(
+            200, text=ATOM, headers={"content-type": "application/atom+xml"}
+        )
+
+    report = add_literature(
+        papers,
+        ["2409.19750"],
+        arxiv=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    refusal = report.outcomes[0].refusal
+    assert isinstance(refusal, NoArxivText)
+    assert not refusal.unreached
+    assert "has no rendering" in describe_refusal(refusal)
+
+
+def test_a_doi_with_unpaywall_unreached_does_not_say_it_knows_no_copy(
+    papers: Collection,
+):
+    report = add_literature(
+        papers,
+        [DOI],
+        AddOptions(unpaywall_email="reader@example.org"),
+        arxiv=no_preprint_client(),
+        client=nowhere(),
+    )
+
+    refusal = report.outcomes[0].refusal
+    assert isinstance(refusal, NoPublisherText)
+    assert refusal.unpaywall_unanswered is not None
+    words = describe_refusal(refusal)
+    assert "Unpaywall could not be reached" in words
+    assert "knows no open copy" not in words
+    assert "--identifier '10.1093/mnras/stab1234'" in words
+
+
+def test_a_doi_unpaywall_answered_an_error_for_is_not_said_to_have_none(
+    papers: Collection,
+):
+    report = add_literature(
+        papers,
+        [DOI],
+        AddOptions(unpaywall_email="reader@example.org"),
+        arxiv=no_preprint_client(),
+        client=answering(503),
+    )
+
+    refusal = report.outcomes[0].refusal
+    assert isinstance(refusal, NoPublisherText)
+    assert refusal.unpaywall_unanswered == "answered HTTP 503"
+    assert "knows no open copy" not in describe_refusal(refusal)
+
+
+def test_a_doi_unpaywall_does_not_hold_is_one_it_knows_no_copy_of(
+    papers: Collection,
+):
+    """Unpaywall answers 404 for a DOI it has no record of."""
+    report = add_literature(
+        papers,
+        [DOI],
+        AddOptions(unpaywall_email="reader@example.org"),
+        arxiv=no_preprint_client(),
+        client=answering(404),
+    )
+
+    assert report.outcomes[0].refusal == NoPublisherText(
+        kind="doi", value=DOI, asked_unpaywall=True
+    )

@@ -120,6 +120,18 @@ def describe_described(key: str, citekey: str) -> str:
     return f"{key} as {citekey}"
 
 
+def describe_unknown_to_arxiv(keys: Sequence[str]) -> str:
+    """Papers a pack declares that arXiv says it has none by (#723).
+
+    The entry stays as written - it is the author's - so the sentence says
+    what a sync will do with it.
+    """
+    return (
+        f"arXiv has no paper {joined(list(keys))}, so no corpus will find "
+        "it; check the identifier"
+    )
+
+
 def describe_undescribed(keys: Sequence[str]) -> str:
     """Papers `pack update` could make no citekey for (#459).
 
@@ -859,6 +871,7 @@ __all__ = [
     "describe_undeclared",
     "describe_undescribed",
     "describe_unfetched",
+    "describe_unknown_to_arxiv",
     "describe_unreadable",
     "describe_unselected",
     "describe_update_needed",

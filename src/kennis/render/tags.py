@@ -27,6 +27,11 @@ def not_tagged(names: tuple[str, ...]) -> str:
     return f"was not tagged {joined_names(names)}"
 
 
+def comment_changed(comment: str | None) -> str:
+    """What a tag's report says when the passage's comment changed."""
+    return "comment cleared" if not comment else "comment saved"
+
+
 def coloured(name: str, shown: str, chosen: str | None) -> str:
     """`calibration: purple`, or `calibration: teal, derived from its name`."""
     if chosen is None:

@@ -196,6 +196,9 @@ class PassagesCutShort:
     """
 
     code: ClassVar[str] = "passages-cut-short"
+    # Which collection's build: two builds' warnings came before their
+    # Indexed lines and only the counts told them apart (trial 5.2, #726).
+    collection: str
     model: str
     limit: int
     count: int

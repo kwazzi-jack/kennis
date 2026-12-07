@@ -7,7 +7,7 @@ or a note, `pages:` on a documentation project, and one map of checksums,
 `generated.files`, for every file so named.
 
 Nothing here reaches a host: a paper is shipped as markdown with its
-bibliography given, and every client answers 404, so the add files it from
+bibliography given, and every client answers 503, so the add files it from
 what the entry says.
 """
 
@@ -99,8 +99,9 @@ def schema_of(corpus_section: str) -> Pack:
 
 
 def synced(corpus: Path) -> CorpusSync:
+    # 503, no answer: arXiv's 404 says a paper does not exist (#723).
     nowhere = httpx.Client(
-        transport=httpx.MockTransport(lambda request: httpx.Response(404))
+        transport=httpx.MockTransport(lambda request: httpx.Response(503))
     )
     return sync_corpus(corpus, arxiv=nowhere, client=nowhere, request_delay_seconds=0)
 

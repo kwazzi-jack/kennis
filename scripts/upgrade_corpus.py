@@ -7,6 +7,8 @@
     uv run upgrade_corpus.py            # say what would change; change nothing
     uv run upgrade_corpus.py --apply    # back up, then change it
 
+A backup is skipped when one already holds every change.
+
 It decides by reading the corpus and changes it only through the `kennis`
 on PATH, so every change is a kennis operation with its own commit, and
 `kennis corpus history` and `kennis corpus restore` cover it. Three things:
@@ -23,6 +25,12 @@ on PATH, so every change is a kennis operation with its own commit, and
    and the file is removed.
 3. **`.gitignore` and `.gitattributes`.** A line `kennis corpus init` writes
    today and this corpus lacks is added.
+4. **Equations kept as tables** (#737). A paper fetched from arXiv's HTML
+   kept each numbered equation as a markdown table row, which is never
+   centred and splits an equation holding `|`. Each such paper is removed
+   and fetched again from arXiv, under the same identifier, citekey, title
+   and folder; a pack's by `kennis corpus sync`, yours by `kennis corpus
+   add`. It takes arXiv's crawl delay, about 15 s, per paper.
 
 Then the index is rebuilt (`kennis corpus index`), and the corpus is read
 again: anything still to do is listed and the exit status is 1.
@@ -38,6 +46,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -83,7 +92,8 @@ class Paper:
     title: str
     markdown: Path
     owner: str
-    pdf: Path
+    # None for a paper fetched from arXiv by its identifier (#737).
+    pdf: Path | None
     sha256: str
     identifier: str
     citekey: str
@@ -119,6 +129,9 @@ class Plan:
     colours: Mapping[str, str] = field(default_factory=dict)
     tags_file: bool = False
     lines: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # arXiv papers whose equations are tables, fetched again (#737).
+    refetched_from_packs: tuple[Paper, ...] = ()
+    refetched_own: tuple[Paper, ...] = ()
     # Tags that could not be placed, kept for the report after an apply.
     unplaced: tuple[TagGroup, ...] = ()
     # Removed, not written again, and restored as they were (#694).
@@ -129,12 +142,21 @@ class Plan:
     def has_work(self) -> bool:
         """Whether an apply would change anything: a paper left is only
         reported."""
-        return bool(self.from_packs or self.own or self.tags_file or self.lines)
+        return bool(
+            self.from_packs
+            or self.own
+            or self.refetched_from_packs
+            or self.refetched_own
+            or self.tags_file
+            or self.lines
+        )
 
     def is_empty(self) -> bool:
         return not (
             self.from_packs
             or self.own
+            or self.refetched_from_packs
+            or self.refetched_own
             or self.left
             or self.tags_file
             or self.lines
@@ -248,6 +270,53 @@ def papers_to_convert(
     return from_packs, own, left
 
 
+# A table row holding display maths: how the converter before #737 wrote
+# each of LaTeXML's equation tables.
+_EQUATION_ROW = re.compile(r"^\|[^\n]*\$\$[^\n]*\|[ \t]*$", re.MULTILINE)
+
+
+def papers_to_fetch_again(
+    corpus: Path, only: frozenset[str] = frozenset()
+) -> tuple[list[Paper], list[Paper]]:
+    """arXiv papers whose equations are table rows, from packs and yours."""
+    literature = corpus / "literature"
+    from_packs: list[Paper] = []
+    own: list[Paper] = []
+    if not literature.is_dir():
+        return from_packs, own
+    for markdown in sorted(literature.rglob("*.md")):
+        relative = markdown.relative_to(literature)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        front = frontmatter_of(markdown)
+        if front is None:
+            continue
+        source = front.get("source")
+        if text_field(source, "via") != "html" or not text_field(
+            source, "from"
+        ).startswith("arxiv:"):
+            continue
+        if only and text_field(front, "id") not in only:
+            continue
+        if not _EQUATION_ROW.search(body_of(markdown)):
+            continue
+        paper = Paper(
+            document_id=text_field(front, "id"),
+            title=text_field(front, "title"),
+            markdown=markdown,
+            owner=text_field(front, "owner"),
+            pdf=None,
+            sha256="",
+            identifier=text_field(front, "id_from"),
+            citekey=text_field(front.get("bib"), "citekey"),
+            group=group_of(markdown, literature),
+        )
+        if not paper.document_id or not paper.identifier:
+            continue
+        (from_packs if paper.owner.startswith("pack:") else own).append(paper)
+    return from_packs, own
+
+
 def held_identifiers(corpus: Path) -> frozenset[str]:
     """Every literature document's identifier, as the corpus has it now."""
     literature = corpus / "literature"
@@ -269,6 +338,8 @@ def in_the_store(paper: Paper, corpus: Path) -> Path | None:
     place under `packs/<id>/` rather than by the absolute path recorded,
     which names wherever the corpus was when it was converted."""
     pack_id = paper.owner[len("pack:") :]
+    if paper.pdf is None:
+        return None
     parts = paper.pdf.parts
     for index in range(len(parts) - 1):
         if parts[index] == "packs" and parts[index + 1] == pack_id:
@@ -280,6 +351,8 @@ def in_the_store(paper: Paper, corpus: Path) -> Path | None:
 def why_not_convertible(paper: Paper, corpus: Path) -> str | None:
     if not paper.document_id or not paper.identifier:
         return "its record names no identifier to convert it again under"
+    if paper.pdf is None:
+        return "its record names no PDF it was converted from"
     if paper.owner.startswith("pack:"):
         stored = in_the_store(paper, corpus)
         if stored is not None:
@@ -358,10 +431,18 @@ def missing_lines(corpus: Path) -> dict[str, tuple[str, ...]]:
 def plan_upgrade(corpus: Path, only: frozenset[str] = frozenset()) -> Plan:
     """What an upgrade would do; with `only`, to those papers alone."""
     from_packs, own, left = papers_to_convert(corpus, only)
+    converting = {paper.document_id for paper in (*from_packs, *own)}
+    fetched_from_packs, fetched_own = papers_to_fetch_again(corpus, only)
     tags, colours = tags_in(corpus)
     return Plan(
         from_packs=tuple(from_packs),
         own=tuple(own),
+        refetched_from_packs=tuple(
+            paper for paper in fetched_from_packs if paper.document_id not in converting
+        ),
+        refetched_own=tuple(
+            paper for paper in fetched_own if paper.document_id not in converting
+        ),
         left=tuple(left),
         tags=tuple(tags),
         colours=colours,
@@ -485,7 +566,8 @@ def put_back(
 
 
 def _removed_and_written_again(plan: Plan, run: Runner, removed: list[Paper]) -> None:
-    for paper in (*plan.from_packs, *plan.own):
+    from_packs = (*plan.from_packs, *plan.refetched_from_packs)
+    for paper in (*from_packs, *plan.own, *plan.refetched_own):
         required(
             run,
             [
@@ -498,19 +580,24 @@ def _removed_and_written_again(plan: Plan, run: Runner, removed: list[Paper]) ->
             ],
         )
         removed.append(paper)
-    if plan.from_packs:
+    if from_packs:
         code, _ = run(["corpus", "sync"], False)
         if code not in SYNC_RAN_TO_ITS_END:
             raise StepFailed(f"`kennis corpus sync` exited with {code}")
-    for paper in plan.own:
-        arguments = [
-            "corpus",
-            "add",
-            "-l",
-            str(paper.pdf),
-            "--identifier",
-            paper.identifier,
-        ]
+    for paper in (*plan.own, *plan.refetched_own):
+        # A paper fetched from arXiv is named by its identifier alone.
+        arguments = (
+            ["corpus", "add", "-l", paper.identifier.removeprefix("arxiv:")]
+            if paper.pdf is None
+            else [
+                "corpus",
+                "add",
+                "-l",
+                str(paper.pdf),
+                "--identifier",
+                paper.identifier,
+            ]
+        )
         if paper.citekey:
             arguments += ["--citekey", paper.citekey]
         if paper.title:
@@ -522,6 +609,45 @@ def _removed_and_written_again(plan: Plan, run: Runner, removed: list[Paper]) ->
         run(arguments, False)
 
 
+# The file `kennis backup create` writes into the backup folder
+# (`engine/backup.py::BACKUP_NAME`).
+BACKUP_NAME = "kennis-corpus.7z"
+
+
+def git_answer(corpus: Path, arguments: Sequence[str]) -> str:
+    return subprocess.run(
+        ["git", "-C", str(corpus), *arguments],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    ).stdout
+
+
+def backup_holding_every_change(corpus: Path, folder: Path | None) -> datetime | None:
+    """When the backup in `folder` was written, if it holds every change the
+    corpus has: written after its last commit, with nothing unrecorded
+    since, which no commit holds (#691). None otherwise, or with no backup.
+
+    The file's time is when it was written: kennis tests a partial file and
+    renames it into place, which keeps the time it was written.
+    """
+    if folder is None:
+        return None
+    archive = folder / BACKUP_NAME
+    if not archive.is_file():
+        return None
+    if git_answer(corpus, ["status", "--porcelain"]).strip():
+        return None
+    written = archive.stat().st_mtime
+    last_change = float(git_answer(corpus, ["log", "-1", "--format=%ct"]).strip())
+    if written <= last_change:
+        return None
+    return datetime.fromtimestamp(written)
+
+
 def upgrade_corpus(
     corpus: Path,
     *,
@@ -529,13 +655,34 @@ def upgrade_corpus(
     apply: bool,
     backup: bool,
     only: frozenset[str] = frozenset(),
+    backup_folder: Path | None = None,
+    has_terminal: Callable[[], bool] = sys.stdin.isatty,
 ) -> Plan:
     """The plan, carried out when `apply`; returns what is left to do."""
     plan = plan_upgrade(corpus, only)
     if not apply or not plan.has_work():
         return plan
     if backup:
-        required(run, ["backup", "create"])
+        written = backup_holding_every_change(corpus, backup_folder)
+        if written is not None:
+            print(
+                f"\nThe backup in {backup_folder}, written "
+                f"{written:%Y-%m-%d %H:%M}, holds every change the corpus has, "
+                "so another is not written.",
+                flush=True,
+            )
+        elif not has_terminal():
+            # `backup create` asks for its password at a terminal and never
+            # takes it as an argument; without one it can only exit 130,
+            # after the plan was printed and before anything was written.
+            raise StepFailed(
+                "`kennis backup create` asks for its password at a terminal, "
+                "and this script has none: run it in your own terminal, or "
+                "make a backup with `kennis backup create` and run this "
+                "again with --no-backup"
+            )
+        else:
+            required(run, ["backup", "create"])
     # Tags first. `kennis read --chunks` reads the index, which holds the
     # text tags.yml was written against until `corpus index` at the end;
     # a tag on a paper converted again keeps the words it was put on, and
@@ -545,13 +692,15 @@ def upgrade_corpus(
         added_lines(plan, corpus)
     restored: tuple[Paper, ...] = ()
     lost: tuple[Paper, ...] = ()
-    if plan.from_packs or plan.own:
+    if plan.from_packs or plan.own or plan.refetched_from_packs or plan.refetched_own:
         restored, lost = converted_papers(plan, run, corpus)
     required(run, ["corpus", "index"])
     after = plan_upgrade(corpus, only)
     return Plan(
         from_packs=after.from_packs,
         own=after.own,
+        refetched_from_packs=after.refetched_from_packs,
+        refetched_own=after.refetched_own,
         left=after.left,
         tags=after.tags,
         colours=after.colours,
@@ -585,6 +734,23 @@ def corpus_root(given: str | None) -> Path:
     if answered.returncode == 0 and configured:
         return Path(configured).expanduser()
     return Path(user_data_dir("kennis"))
+
+
+def configured_backup_folder() -> Path | None:
+    """`backup.folder` as kennis answers it, never read from the file;
+    None when it is not set or kennis cannot say."""
+    answered = subprocess.run(
+        ["kennis", "config", "get", "backup.folder"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    folder = answered.stdout.strip()
+    if answered.returncode != 0 or not folder or folder == "(unset)":
+        return None
+    return Path(folder).expanduser()
 
 
 def kennis_runner(corpus: Path) -> Runner:
@@ -628,6 +794,17 @@ def described(plan: Plan) -> list[str]:
         lines += [
             f"  {paper.document_id}  {paper.title}  ({paper.pdf})" for paper in plan.own
         ]
+    refetching = (*plan.refetched_from_packs, *plan.refetched_own)
+    if refetching:
+        lines.append(
+            "Equations kept as tables; fetch again from arXiv, a pack's by "
+            "`kennis corpus sync`, yours by `kennis corpus add` (about 15 s "
+            f"each): {len(refetching)}"
+        )
+        lines += [
+            f"  {paper.document_id}  {paper.title}  ({paper.identifier})"
+            for paper in refetching
+        ]
     if plan.left:
         lines.append(
             f"Linking figures it does not hold, and left as it is: {len(plan.left)}"
@@ -636,7 +813,9 @@ def described(plan: Plan) -> list[str]:
             f"  {left.paper.document_id}  {left.paper.title}: {left.reason}"
             for left in plan.left
         ]
-    converting = {paper.document_id for paper in (*plan.from_packs, *plan.own)}
+    converting = {
+        paper.document_id for paper in (*plan.from_packs, *plan.own, *refetching)
+    }
     if plan.tags_file:
         lines.append(
             f"Tags in {TAGS_FILE} to make annotations: {len(plan.tags)} passages"
@@ -725,6 +904,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             apply=True,
             backup=not options.no_backup,
             only=only,
+            backup_folder=None if options.no_backup else configured_backup_folder(),
         )
     except StepFailed as failure:
         undone = described(Plan(put_back=failure.put_back, lost=failure.lost))

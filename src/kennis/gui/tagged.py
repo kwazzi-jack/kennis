@@ -34,7 +34,7 @@ from kennis.engine.tags import colour_of
 from kennis.gui import words
 from kennis.gui.pages import ChipsOf, ShownChip, annotation_href, passage_href
 from kennis.render.hits import Hit
-from kennis.render.html import Band
+from kennis.render.html import Band, passage_html
 from kennis.render.tags import opening_words, target_state
 from kennis.tagging import (
     DETACHED,
@@ -80,6 +80,13 @@ class ShownTagged:
     # no chunk to name.
     annotation: str = ""
     project: str | None = None
+    # Drawn as a search hit is (#739 D, #646): the collection whose colour
+    # the card wears ("context" for a project's file), the passage rendered
+    # by the one renderer - a table as a table, TeX handed to the
+    # typesetter - and the way to edit its annotation.
+    collection: str = ""
+    passage: str | None = None
+    edit_href: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,7 +305,28 @@ def _shown(name: str, target: TaggedTarget) -> ShownTagged:
         remove_label=words.remove_tag_from(name, title),
         annotation=target.annotation,
         project=target.project,
+        collection=(
+            "context" if target.project is not None else target.collection or ""
+        ),
+        passage=None if target.quote is None else _rendered(target.quote),
+        edit_href=(
+            annotation_href(target.annotation, target.project)
+            if target.annotation
+            else None
+        ),
     )
+
+
+# Long enough that a selection is never cut into a lead and a body; the
+# card's height is the stylesheet's.
+_WHOLE = 1_000_000
+
+
+def _rendered(quoted: str) -> str:
+    """The selected words as the window draws a passage: the same renderer,
+    no terms to mark, the whole of it."""
+    drawn = passage_html(quoted, terms=(), fits=_WHOLE)
+    return drawn.lead + drawn.body
 
 
 def _way_in(target: TaggedTarget) -> str | None:
@@ -467,11 +495,6 @@ def document_annotations(
     )
 
 
-def tags_in_use(context: Context) -> list[str]:
-    """Every tag's name, for the dialog's suggestions."""
-    return [tag.name for tag in pane_tags(context)]
-
-
 __all__ = [
     "DOCUMENT",
     "PASSAGE",
@@ -493,5 +516,4 @@ __all__ = [
     "shown_tagged",
     "tag_colours",
     "tag_href",
-    "tags_in_use",
 ]

@@ -227,7 +227,12 @@ def test_a_setting_off_its_default_has_a_reset_button(
         words.SETTING_NAMES["conversion.quality"],
         words.SETTING_CHOICES["conversion.quality"]["best"],
     )
-    assert reset_button_of(section, "conversion.device") is None
+    # Drawn at its default too, for `reset.js` to show once the field
+    # differs from the default it carries (#726).
+    device = row_of(section, "conversion.device").find("select")
+    assert isinstance(device, Tag)
+    assert reset_button_of(section, "conversion.device") is not None
+    assert device["data-default"] == "auto"
 
 
 def redrawn_resetting(client: TestClient, tab: str, key: str) -> Tag:

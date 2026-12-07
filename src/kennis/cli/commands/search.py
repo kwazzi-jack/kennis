@@ -533,7 +533,9 @@ def _read_document(
         describe_document(read.collection, read.document, corpus_root),
         stderr=True,
     )
-    display.body(read.text.rstrip("\n"))
+    # One newline, however many the file ends with: none put the shell's
+    # prompt on the document's last line (trial 4.3, #726).
+    display.body(read.text.rstrip("\n") + "\n")
 
 
 def _read_span(

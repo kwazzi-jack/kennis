@@ -35,7 +35,15 @@ if TYPE_CHECKING:
     "back to the colour derived from the name. With no PASSAGE, only the "
     "colour is set.",
 )
-def tag_command(names: str, passages: tuple[str, ...], colour: str | None) -> None:
+@click.option(
+    "--comment",
+    metavar="TEXT",
+    help="Give each PASSAGE this comment, replacing the one it has; an empty "
+    "TEXT clears it. Without the option a comment is left as it is.",
+)
+def tag_command(
+    names: str, passages: tuple[str, ...], colour: str | None, comment: str | None
+) -> None:
     """Tag passages or documents with each of `NAMES`.
 
     `NAMES` is one or more tags separated by commas, such as
@@ -46,8 +54,10 @@ def tag_command(names: str, passages: tuple[str, ...], colour: str | None) -> No
     """
     if not passages and colour is None:
         raise click.UsageError("name at least one PASSAGE, or give --colour")
+    if comment is not None and not passages:
+        raise click.UsageError("--comment needs a PASSAGE to comment on")
     if passages:
-        _changed(names, passages, remove=False)
+        _changed(names, passages, remove=False, comment=comment)
     if colour is not None:
         _coloured(names, colour)
 
@@ -91,16 +101,20 @@ def tags_command(name: str | None) -> None:
     raise KennisError(f"nothing is tagged {wanted}", resolution="kennis tags")
 
 
-def _changed(names: str, passages: tuple[str, ...], *, remove: bool) -> None:
+def _changed(
+    names: str, passages: tuple[str, ...], *, remove: bool, comment: str | None = None
+) -> None:
     from kennis.cli.commands.cite import requests_from
     from kennis.engine.tags import split_tag_names
 
     folded = split_tag_names(names)
     requests = requests_from(passages)
     root = existing_corpus().corpus_root
-    call = api.untag if remove else api.tag
-    tagged = call(root, requests, folded).result
-    _report(tagged, folded, remove=remove)
+    if remove:
+        tagged = api.untag(root, requests, folded).result
+    else:
+        tagged = api.tag(root, requests, folded, comment).result
+    _report(tagged, folded, remove=remove, comment=comment)
 
 
 def _coloured(names: str, colour: str) -> None:
@@ -122,8 +136,15 @@ def _coloured(names: str, colour: str) -> None:
         display.operation("Coloured", coloured(name, done.shown[name], done.colour))
 
 
-def _report(tagged: Tagged, names: tuple[str, ...], *, remove: bool) -> None:
-    from kennis.render.tags import already_tagged, joined_names, not_tagged
+def _report(
+    tagged: Tagged, names: tuple[str, ...], *, remove: bool, comment: str | None
+) -> None:
+    from kennis.render.tags import (
+        already_tagged,
+        comment_changed,
+        joined_names,
+        not_tagged,
+    )
 
     for refusal in tagged.refused:
         display.failure(f"{refusal.handle}: {refusal.message}")
@@ -139,12 +160,16 @@ def _report(tagged: Tagged, names: tuple[str, ...], *, remove: bool) -> None:
         shown = change.title or change.handle
         if change.changed:
             display.operation(verb, f"{shown}: {joined_names(change.changed)}")
+        elif change.commented:
+            display.operation("Commented", shown)
         else:
             display.operation("Unchanged", shown, style="muted")
         display.detail_link("-" if remove else "+", change.link)
         if change.unchanged:
             said = not_tagged if remove else already_tagged
             display.muted(said(change.unchanged), indent="    ")
+        if change.commented:
+            display.muted(comment_changed(comment), indent="    ")
     del names
 
 

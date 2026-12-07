@@ -258,15 +258,19 @@ def cite(corpus_root: Path, requests: Sequence[CiteRequest]) -> Cited:
 
 
 def tag(
-    corpus_root: Path, requests: Sequence[CiteRequest], names: Sequence[str]
+    corpus_root: Path,
+    requests: Sequence[CiteRequest],
+    names: Sequence[str],
+    comment: str | None = None,
 ) -> Written[Tagged]:
-    """Tag each passage or document with each name (#625)."""
+    """Tag each passage or document with each name (#625), and give each
+    the comment when one is given (#739 E)."""
     from kennis.tagging import Tagged
 
     return _write(
         corpus_root,
         "tag",
-        {"requests": list(requests), "names": list(names)},
+        {"requests": list(requests), "names": list(names), "comment": comment},
         Tagged,
         events=None,
         on_waiting=None,
@@ -340,13 +344,21 @@ def show_in_window(corpus_root: Path, link: str, collection: str | None) -> bool
     return answer.status_code == 200 and answer.json().get("shown") is True
 
 
-def figure(corpus_root: Path, handle: str, name: str) -> Figure:
+def figure(
+    corpus_root: Path, handle: str, name: str, *, also_trusting: str | None = None
+) -> Figure:
     """One image the document `handle` links, by the link's target as its
     markdown writes it (#642). A figure held at a trusted site may be waited
-    for: its host's `Crawl-delay` is honoured."""
+    for: its host's `Crawl-delay` is honoured. `also_trusting` is a host the
+    user agreed to for this call alone (#746)."""
     from kennis.figures import Figure
 
-    return _read(corpus_root, "figure", {"handle": handle, "name": name}, Figure)
+    return _read(
+        corpus_root,
+        "figure",
+        {"handle": handle, "name": name, "also_trusting": also_trusting},
+        Figure,
+    )
 
 
 def read_document(

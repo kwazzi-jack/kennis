@@ -60,8 +60,10 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
         arxiv: httpx.Client | None = None,
         request_delay_seconds: float | None = None,
     ) -> PackUpdate:
+        # 503, no answer: a 404 from arXiv's abs page says the paper does
+        # not exist (#723), which is not what offline means.
         nowhere = httpx.Client(
-            transport=httpx.MockTransport(lambda request: httpx.Response(404))
+            transport=httpx.MockTransport(lambda request: httpx.Response(503))
         )
         return update_pack(path, events=events, arxiv=nowhere, request_delay_seconds=0)
 
@@ -162,7 +164,9 @@ def test_each_input_succeeds_or_fails_on_its_own_as_in_corpus_add(
         main, ["pack", "add", "-l", "2511.10785", str(unknown), "1501.00001"]
     )
 
-    assert result.exit_code == 0, result.output
+    # 1 for the one refused, as `corpus add` exits (#706, #723); the others
+    # are added all the same.
+    assert result.exit_code == 1, result.output
     assert "Added 2 entries" in result.output
     [failed] = [line for line in result.output.splitlines() if "unknown.pdf" in line]
     assert failed.lstrip().startswith("!")
@@ -308,3 +312,48 @@ def test_pack_add_says_which_citekey_a_paper_was_given(
     assert result.output.count("10.1093/mnrasl/slaf009") == 1
     # The pack ships no files, so the block's count says nothing.
     assert "files recorded" not in result.output
+
+
+def test_pack_add_of_an_identifier_it_refuses_exits_1(run: CliRunner, pack: Path):
+    """Trial 12.6 (#723): `pack add -l 9999.99999` was refused (there is no
+    month 99) and the command exited 0 with "Added 0 entries"."""
+    before = pack.read_text(encoding="utf-8")
+
+    result = run.invoke(main, ["pack", "add", "-l", "9999.99999"])
+
+    assert result.exit_code == 1, result.output
+    assert "9999.99999" in result.output
+    assert pack.read_text(encoding="utf-8") == before
+
+
+def test_pack_add_of_a_paper_arxiv_does_not_have_says_so_and_exits_1(
+    run: CliRunner, pack: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Trial 12.6 (#723): `pack add -l 2511.99999` was accepted saying only
+    that no citekey could be made, and the sync then said arXiv "did not
+    answer". arXiv answers 404 for an identifier it has no paper by."""
+
+    def updated(
+        path: Path,
+        *,
+        events: EventSink | None = None,
+        arxiv: httpx.Client | None = None,
+        request_delay_seconds: float | None = None,
+    ) -> PackUpdate:
+        def answered(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+            if request.url.host == "arxiv.org" and request.url.path.startswith("/abs/"):
+                return httpx.Response(404)
+            return httpx.Response(503)
+
+        unknown = httpx.Client(transport=httpx.MockTransport(answered))
+        return update_pack(path, events=events, arxiv=unknown, request_delay_seconds=0)
+
+    monkeypatch.setattr(editing, "update_pack", updated)
+
+    result = run.invoke(main, ["pack", "add", "-l", "2511.99999"])
+
+    assert result.exit_code == 1, result.output
+    assert "arXiv has no paper arxiv:2511.99999" in result.output
+    assert "did not answer" not in result.output

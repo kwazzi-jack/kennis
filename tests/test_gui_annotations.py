@@ -79,6 +79,32 @@ def submitted(
     return answer.status_code, answer.text, dict(answer.headers)
 
 
+def edited(
+    client: TestClient,
+    form: Tag,
+    *,
+    ticked: tuple[str, ...],
+    typed: str,
+    comment: str,
+) -> tuple[int, str]:
+    """The edit dialog posted with the picker's boxes `ticked` and `typed`
+    in its field, as a reader leaves them."""
+    sent: dict[str, list[str]] = {}
+    for hidden in form.select("input[type=hidden][name]"):
+        sent.setdefault(str(hidden["name"]), []).append(str(hidden.get("value", "")))
+    sent["tags"] = [*ticked, typed]
+    sent["comment"] = [comment]
+    answer = client.post(
+        str(form["action"]),
+        data=sent,
+        headers={
+            "HX-Request": "true",
+            "HX-Current-URL": f"http://testserver{PAPER_PAGE}",
+        },
+    )
+    return answer.status_code, answer.text
+
+
 def annotated_through_the_page(
     client: TestClient, words: str, *, tags: str = "", comment: str = ""
 ) -> str:
@@ -275,12 +301,15 @@ def test_the_annotation_s_dialog_saves_its_tags_and_comment(corpus: Path) -> Non
     annotated_through_the_page(client, "gains were solved for", tags="a", comment="x")
     form = edit_dialog(client).select_one("form.annotation")
     assert form is not None
-    tags = form.select_one("input[name=tags]")
+    # Its tags are ticked in the picker (#739 E), the typed field empty.
+    ticked = form.select(".tag-picker input[name=tags][checked]")
+    typed = form.select_one("input[type=text][name=tags]")
     comment = form.select_one("textarea[name=comment]")
-    assert tags is not None and comment is not None
-    assert (tags["value"], comment.get_text()) == ("a", "x")
+    assert typed is not None and comment is not None
+    assert [str(box["value"]) for box in ticked] == ["a"]
+    assert (typed.get("value", ""), comment.get_text()) == ("", "x")
 
-    status, text, _ = submitted(client, form, PAPER_PAGE, tags="b, c", comment="y")
+    status, text = edited(client, form, ticked=(), typed="b, c", comment="y")
 
     assert status == 200, text
     (annotation,) = read_annotations(corpus / ANNOTATIONS).annotations
@@ -293,7 +322,7 @@ def test_emptying_an_annotation_removes_it(corpus: Path) -> None:
     form = edit_dialog(client).select_one("form.annotation")
     assert form is not None
 
-    submitted(client, form, PAPER_PAGE, tags="", comment="")
+    edited(client, form, ticked=(), typed="", comment="")
 
     assert read_annotations(corpus / ANNOTATIONS).annotations == ()
 

@@ -359,8 +359,6 @@ def _shown(
 ) -> ShownSetting:
     secret = question.kind == "secret"
     value = "" if secret or emptied else typed or question.suggested
-    # What the row will be saved as: an emptied field is empty (#700).
-    effective = "" if emptied else value
     labels = words.SETTING_CHOICES.get(question.key, {})
     # A key with no cost recorded is one only the setup wizard offers -
     # `corpus.root`, before there is a corpus to move (#682) - so there is
@@ -396,9 +394,11 @@ def _shown(
                 words.SETTING_NAMES[question.key],
                 _choice_label(question, question.default),
             )
-            if not secret
-            and not overriding_variable(question.key)
-            and effective != question.default
+            # Drawn for every setting that can go back, and shown by
+            # `reset.js` while its field differs from the default: drawn only
+            # when the saved value did, a field typed in or emptied over a
+            # saved default had no way back but retyping it (trial 8.10, #726).
+            if not secret and not overriding_variable(question.key)
             else ""
         ),
     )

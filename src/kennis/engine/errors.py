@@ -229,6 +229,12 @@ class InputError(KennisError):
     default_resolution = "kennis corpus add --help"
 
 
+class FigureHostNotTrusted(InputError):
+    """A figure held at a site the reader has not named in
+    `figures.trusted_hosts`. Its own class so the MCP server can ask the
+    user, rather than read the message to learn why (#746)."""
+
+
 class SourceUnreadable(KennisError):
     """A source exists but its bytes could not be obtained.
 

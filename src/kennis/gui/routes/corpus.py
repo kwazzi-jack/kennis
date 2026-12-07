@@ -4,6 +4,8 @@ and a move made from it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import (
     HTMLResponse,
@@ -26,6 +28,7 @@ from kennis.engine.history.outofband import OutOfBandChange
 from kennis.engine.history.repository import Repository
 from kennis.gui import words
 from kennis.gui.pages import (
+    known_groups,
     shown_pack,
     shown_rows,
     shown_tree,
@@ -64,8 +67,16 @@ from kennis.render.words import (
     describe_return_changes,
     describe_returned,
 )
+from kennis.service.jobs import Jobs
 
 router = APIRouter()
+
+
+def _as_task[T](request: Request, kind: str, work: Callable[[], T]) -> T:
+    """Run one write as a task Activity lists, under the kind the service
+    gives the command line's same call (#733), answering here as before."""
+    jobs: Jobs = request.app.state.jobs
+    return jobs.run_here(kind, lambda events: work())
 
 
 def _tree(
@@ -87,15 +98,6 @@ def _tree(
             "notes": notes,
             "moved": moved,
             "attention_only": words.ATTENTION_ONLY,
-            "menu_open": words.MENU_OPEN,
-            "menu_copy": words.MENU_COPY,
-            "menu_move": words.MENU_MOVE,
-            "menu_add_here": words.MENU_ADD_HERE,
-            "menu_index": words.MENU_INDEX,
-            "menu_remove": words.MENU_REMOVE,
-            "move_group_label": words.MOVE_GROUP_LABEL,
-            "move_group_empty": words.MOVE_GROUP_EMPTY,
-            "menu_for": words.menu_for,
         },
     )
 
@@ -107,7 +109,11 @@ def make_a_version_current(request: Request, form: PostedForm) -> Response:
     project = str(form.get("project") or "")
     version = str(form.get("version") or "")
     try:
-        make_docs_version_current(existing_corpus(), project, version)
+        _as_task(
+            request,
+            "version",
+            lambda: make_docs_version_current(existing_corpus(), project, version),
+        )
     except KennisError as error:
         if from_htmx(request):
             return _tree(request, "docs", problem=str(error))
@@ -152,7 +158,11 @@ def remove_a_version(request: Request, form: PostedForm) -> Response:
     project = str(form.get("project") or "")
     version = str(form.get("version") or "")
     try:
-        remove_docs_version(existing_corpus(), project, version)
+        _as_task(
+            request,
+            "version",
+            lambda: remove_docs_version(existing_corpus(), project, version),
+        )
     except KennisError as error:
         if from_htmx(request):
             return _tree(request, "docs", problem=str(error))
@@ -315,6 +325,36 @@ def serve_tree(request: Request, collection: str, project: str = "") -> HTMLResp
     return _tree(request, collection)
 
 
+@router.get("/move")
+def ask_where_to_move(
+    request: Request, collection: str = "", document: str = ""
+) -> HTMLResponse:
+    """Which group to refile one document into: the tree menu's entry opens
+    this dialog, since a menu holds no form (#739)."""
+    if collection not in COLLECTION_NAMES or collection == "docs":
+        return refused(request, words.unknown_collection(collection))
+    context = existing_corpus()
+    held = Collection(root=context.corpus_root, name=collection)
+    try:
+        found = held.resolve(document)
+    except KennisError as error:
+        return problem_page(request, error)
+    return action_page(
+        request,
+        "/move",
+        "forms/move-document.html",
+        {
+            "collection": collection,
+            "document_id": found.id,
+            "moving": words.moving_document(found.frontmatter.title, collection),
+            "groups": known_groups(context, [collection]),
+            "move_group_label": words.MOVE_GROUP_LABEL,
+            "move_group_empty": words.MOVE_GROUP_EMPTY,
+            "move_action": words.MOVE_ACTION,
+        },
+    )
+
+
 @router.post("/move")
 def move_from_the_tree(request: Request, form: PostedForm) -> Response:
     """Refile one document into the group typed in its menu.
@@ -333,8 +373,12 @@ def move_from_the_tree(request: Request, form: PostedForm) -> Response:
     held = Collection(root=context.corpus_root, name=collection)
     restored: list[OutOfBandChange] = []
     try:
-        move_a_document(
-            context, held, held.resolve(handle), group=group, restored=restored
+        _as_task(
+            request,
+            "move",
+            lambda: move_a_document(
+                context, held, held.resolve(handle), group=group, restored=restored
+            ),
         )
     except KennisError as error:
         if from_htmx(request):
@@ -356,8 +400,12 @@ def copy_from_the_tree(request: Request, form: PostedForm) -> Response:
     if collection not in COLLECTION_NAMES:
         return refused_a_post(request, words.unknown_collection(collection))
     try:
-        copied = copy_a_document(
-            existing_corpus(), str(form.get("document") or ""), collection
+        copied = _as_task(
+            request,
+            "copy",
+            lambda: copy_a_document(
+                existing_corpus(), str(form.get("document") or ""), collection
+            ),
         )
     except KennisError as error:
         return refused_a_post(request, str(error), resolution=error.resolution)
@@ -401,7 +449,13 @@ def remove_from_the_tree(request: Request, form: PostedForm) -> Response:
     context = existing_corpus()
     held = Collection(root=context.corpus_root, name=collection)
     try:
-        remove_a_document(context, held, held.resolve(str(form.get("document") or "")))
+        _as_task(
+            request,
+            "remove",
+            lambda: remove_a_document(
+                context, held, held.resolve(str(form.get("document") or ""))
+            ),
+        )
     except KennisError as error:
         if from_htmx(request):
             return _tree(request, collection, problem=str(error))
@@ -444,7 +498,11 @@ def return_the_corpus(request: Request, form: PostedForm) -> Response:
     A page whether htmx asked or not: the form is a plain one, because what
     follows a return is a decision about the index, not a fragment."""
     try:
-        returned = return_corpus_to(existing_corpus(), str(form.get("commit") or ""))
+        returned = _as_task(
+            request,
+            "return",
+            lambda: return_corpus_to(existing_corpus(), str(form.get("commit") or "")),
+        )
     except KennisError as error:
         return refused_a_post(request, str(error), resolution=error.resolution)
     changed = bool(returned.added or returned.removed or returned.changed)
@@ -475,10 +533,14 @@ def put_back(request: Request, form: PostedForm) -> Response:
     """Put back one document a removal took, as it was just before, by the
     sequence `corpus restore` runs; then the Activity page again."""
     try:
-        restore_a_document(
-            existing_corpus(),
-            str(form.get("document") or ""),
-            commit=str(form.get("commit") or ""),
+        _as_task(
+            request,
+            "restore",
+            lambda: restore_a_document(
+                existing_corpus(),
+                str(form.get("document") or ""),
+                commit=str(form.get("commit") or ""),
+            ),
         )
     except KennisError as error:
         return refused_a_post(request, str(error), resolution=error.resolution)

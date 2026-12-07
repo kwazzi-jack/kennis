@@ -27,6 +27,7 @@ import httpx
 
 from kennis.engine.cancelling import pause
 from kennis.engine.courtesy import get_politely
+from kennis.engine.literature.entry_types import entry_type_of_csl
 from kennis.engine.literature.identifiers import normalize_arxiv_id
 from kennis.engine.literature.names import joined_names, protected
 
@@ -63,12 +64,25 @@ class PaperMetadata:
     title: str
     authors: str
     year: str
+    # What the registry says the document is, as biblatex names it (#728).
+    # None where it said nothing, and for arXiv, which says nothing.
+    entry_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UnknownToArxiv:
+    """arXiv's abs page answered 404 for the identifier: it holds no paper
+    by it (trial 12.6, #723). Distinct from None, which is no answer -
+    arXiv busy, refused or unreachable - where the paper may well exist."""
+
+    arxiv_id: str
 
 
 def lookup_arxiv_metadata(
     arxiv_id: str, *, client: httpx.Client | None = None
-) -> PaperMetadata | None:
-    """Title, authors and year for `arxiv_id`, or None if they cannot be had.
+) -> PaperMetadata | UnknownToArxiv | None:
+    """Title, authors and year for `arxiv_id`, `UnknownToArxiv` when arXiv
+    says it has no such paper, or None if they cannot be had.
 
     `client` is supplied by the caller so a test hands over a transport that
     never touches the network; left out, one is built and closed here.
@@ -132,6 +146,11 @@ def lookup_doi_metadata(
             [protected(name) for name in _csl_names(answer.get("author"))]
         ),
         year=_csl_year(answer),
+        entry_type=(
+            entry_type_of_csl(csl_type)
+            if isinstance(csl_type := answer.get("type"), str) and csl_type
+            else None
+        ),
     )
 
 
@@ -268,9 +287,11 @@ def _from_atom(arxiv_id: str, client: httpx.Client) -> PaperMetadata | None:
     )
 
 
-def _from_abs_page(arxiv_id: str, client: httpx.Client) -> PaperMetadata | None:
+def _from_abs_page(
+    arxiv_id: str, client: httpx.Client
+) -> PaperMetadata | UnknownToArxiv | None:
     """Title, authors and year from the `citation_*` meta tags of the
-    paper's abs page, or None.
+    paper's abs page, `UnknownToArxiv` for a 404, or None.
 
     The Highwire convention, which Google Scholar indexes, so arXiv keeps
     it. Authors are kept as arXiv writes them there, `Surname, Given`:
@@ -285,8 +306,14 @@ def _from_abs_page(arxiv_id: str, client: httpx.Client) -> PaperMetadata | None:
             user_agent=_USER_AGENT,
             timeout=_REQUEST_TIMEOUT_SECONDS,
         )
-        response.raise_for_status()
     except httpx.HTTPError:
+        return None
+    # arXiv's own answer for an identifier it has no paper by: "Article
+    # identifier not recognized". The one status that says the paper does
+    # not exist; any other failure says only that no answer came.
+    if response.status_code == 404:
+        return UnknownToArxiv(arxiv_id=arxiv_id)
+    if response.is_error:
         return None
     # Anything but a page is not the paper's page, whatever it holds.
     if "html" not in response.headers.get("content-type", ""):

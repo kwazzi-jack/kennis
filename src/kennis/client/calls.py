@@ -12,8 +12,8 @@ it exactly as it printed one raised in its own process.
 **Ctrl-C cancels the task** (Brian, 2026-10-27, reversing 14c's default
 3): the client asks the service to stop it and follows it to its end,
 which is `TaskStopped` unless it had begun to publish. A second Ctrl-C
-stops the watching and leaves the task as it is; `JobDetached` names it
-and the command that follows it again.
+stops the watching and leaves the cancel asked; `JobDetached` says so and
+names the command that follows the task to its end.
 """
 
 from __future__ import annotations
@@ -33,10 +33,22 @@ from kennis.protocol.wire import Json, dump, load, load_error
 
 
 class JobDetached(KennisError):
-    """The person stopped watching a job, which goes on in the service."""
+    """The person stopped watching a job.
 
-    def __init__(self, job: str) -> None:
-        self.message = "stopped watching; the task goes on in the kennis service"
+    `cancel_asked` is whether the service took the cancel the first Ctrl-C
+    sent. Once it has, the task is stopping, and saying it goes on is what
+    the trial found false (15.5, #717); a second Ctrl-C while the cancel was
+    being sent leaves it unknown whether it arrived.
+    """
+
+    def __init__(self, job: str, *, cancel_asked: bool) -> None:
+        self.message = (
+            "stopped watching; the task was asked to cancel, and stops at its "
+            "next checkpoint unless it had begun to publish"
+            if cancel_asked
+            else "stopped watching while the cancel was being sent; the task "
+            "may go on in the kennis service"
+        )
         super().__init__(self.message, resolution=f"kennis service watch {job}")
         self.job = job
 
@@ -140,12 +152,12 @@ def watch(
             break
         except KeyboardInterrupt:
             if cancelled:
-                raise JobDetached(job) from None
-            cancelled = True
+                raise JobDetached(job, cancel_asked=True) from None
             try:
                 connection.post(f"job/{job}/cancel")
             except KeyboardInterrupt:
-                raise JobDetached(job) from None
+                raise JobDetached(job, cancel_asked=False) from None
+            cancelled = True
     if "error" in final:
         raise load_error(final["error"])
     if "result" not in final:

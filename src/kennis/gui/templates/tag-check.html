@@ -1,0 +1,16 @@
+{# What `/tags/check` answers for the names typed so far (#739 E): each
+   refused name with the engine's reason, each name no tag carries yet, and
+   for those a colour to choose, the derived one first and chosen. #}
+{% for refusal in refused %}<p class="role-warning tag-refused">{{ refusal }}</p>{% endfor %}
+{% if new_names %}
+<p class="tag-new-line">{{ icon("tag") }}<span>{{ new_tags_label }}</span>{% for name in new_names %} <span class="tag-chip tag-new" {{ tag_paint(derived[name]) }}>{{ name }}</span>{% endfor %}</p>
+<fieldset class="tag-new-colour">
+  <legend>{{ new_tag_colour_label }}</legend>
+  {% for value, label in colours %}
+  <label class="colour-swatch" {{ tag_paint(derived[new_names[0]] if value == "auto" else value) }}>
+    <input type="radio" name="colour" value="{{ value }}"{% if value == "auto" %} checked{% endif %}>
+    <span class="dot"></span><span>{{ label }}</span>
+  </label>
+  {% endfor %}
+</fieldset>
+{% endif %}

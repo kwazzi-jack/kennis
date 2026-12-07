@@ -35,11 +35,11 @@ from pathlib import Path
 
 from kennis.context import Context
 from kennis.engine.citing.locators import Locator, locator_of
-from kennis.engine.corpus.layout import index_root
 from kennis.engine.errors import KennisError, SearchUnavailable
-from kennis.engine.rag.index import LoadedIndex, load_index
+from kennis.engine.rag.index import LoadedIndex
 from kennis.engine.rag.models import Chunk
 from kennis.finding import resolve_document
+from kennis.held_indexes import corpus_index
 from kennis.links import Target, context_link, link_to
 from kennis.publishing import reading
 from kennis.render.citations import (
@@ -192,9 +192,7 @@ def _found(
     words: str | None = None
     if request.chunk is not None:
         if where.name not in indexes:
-            indexes[where.name] = load_index(
-                index_root(context.corpus_root), where.name
-            )
+            indexes[where.name] = corpus_index(context, where.name)
         chunk = _chunk_of(indexes[where.name], document.id, request.chunk)
         locator = locator_of(document.body, chunk.char_start, chunk.char_end)
         words = passage_words(chunk.text)

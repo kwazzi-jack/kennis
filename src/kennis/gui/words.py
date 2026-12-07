@@ -21,6 +21,7 @@ from kennis.engine.remember import RememberReport
 from kennis.gui.outcomes import ShownOutcome
 from kennis.holdings import Holding
 from kennis.operations import BuiltIndex, IndexBuild
+from kennis.render import words as render_words
 from kennis.render.words import (
     conversion_cost,
     conversion_repairs,
@@ -34,6 +35,14 @@ from kennis.scopes import EVERY_SCOPE
 RECENTS_HEADING = "Recent searches"
 
 RECENTS_CLEAR = "Clear history"
+
+# The home page with no searches recorded and documents to search (#740):
+# what will be listed here, and the first things to do, each a button.
+RECENTS_EMPTY_HEADING = "No recent searches"
+RECENTS_EMPTY = (
+    "Your searches are listed here, newest first, to run again. Search "
+    "by keyword or by meaning, or begin with one of these."
+)
 
 NOTHING_FOUND = "No results. Try fewer words, or search everywhere."
 
@@ -463,6 +472,8 @@ SETTING_NAMES: Final[dict[str, str]] = {
     "retrieval.context_method": "Way to match in a project",
     "retrieval.scores": "How a match is shown, in a terminal and to an agent",
     "retrieval.default_collections": "Collections a search covers, in order",
+    "retrieval.index_memory": "Keep indexes in memory",
+    "retrieval.adaptive_minutes": "Free an unsearched index after (minutes)",
     "corpus.keep_original": "Keep the original file",
     "corpus.default_group": "Default group",
     "conversion.repair_ligatures": "Repair ff, fi and fl",
@@ -540,6 +551,17 @@ SETTING_TIPS: Final[dict[str, str]] = {
         "What a search covers when no collection is chosen, and the order "
         "the results are grouped in: any of context, literature, docs and "
         "notes. One left out is still searched when you choose it."
+    ),
+    "retrieval.index_memory": (
+        "Reading a collection's index is most of a search's time - about a "
+        "second for a few thousand papers - and keeping it takes memory, a "
+        "few hundred megabytes for a large corpus. Adaptive keeps each one "
+        "from its first search until it goes unsearched for the minutes "
+        "below; Performance keeps them all while kennis runs; Efficient "
+        "reads them for every search."
+    ),
+    "retrieval.adaptive_minutes": (
+        "With Adaptive, how long an index is kept without a search of it."
     ),
     "corpus.keep_original": (
         "Keep the PDF or other file a document was converted from, beside the document."
@@ -668,6 +690,11 @@ SETTING_CHOICES: Final[dict[str, dict[str, str]]] = {
     "retrieval.context_method": {
         value: label for value, label in MODE_CHOICES if value
     },
+    "retrieval.index_memory": {
+        "adaptive": "Adaptive: while you search",
+        "performance": "Performance: always",
+        "efficient": "Efficient: never",
+    },
     "retrieval.scores": {
         "human": "Levels",
         "raw": "The raw scores",
@@ -774,6 +801,7 @@ ACTION_TITLES: Final[dict[str, str]] = {
     "/palette": "Actions and places",
     "/docs/remove-version": "Remove a version",
     "/document/remove": "Remove a document",
+    "/move": "Move to a group",
     "/corpus/return": "Return the corpus to a point",
     "/supply": "Papers kennis could not fetch",
     "/packs/uninstall": "Uninstall a pack",
@@ -912,6 +940,15 @@ PALETTE_PAGES: Final[tuple[tuple[str, str, str], ...]] = (
     ("/packs", PACKS_HEADING, "package"),
     ("/settings", SETTINGS_HEADING, "settings"),
     ("/tags", TAGS_HEADING, "tag"),
+)
+
+# (address, label, icon, opens a dialog). The palette's label carries its
+# key, as the bar's button says it when pointed at.
+RECENTS_EMPTY_ACTIONS: Final[tuple[tuple[str, str, str, bool], ...]] = (
+    ("/corpus", "Browse the corpus", "database", False),
+    ("/add", "Add to the corpus", "file-plus", True),
+    ("/remember", "Write a note", "pencil", True),
+    ("/palette", PALETTE_POINTED, "command", True),
 )
 
 NOTHING_RUN = "No tasks yet. Tasks stay listed for an hour."
@@ -1207,22 +1244,48 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "identifier": "Its identifier",
     "title": "Title",
     "citekey": "Citekey",
+    "entry_type": "Entry type",
     "group": "Group",
     "project": "Project",
     "version": "Version",
     "refresh": "Refresh held pages",
+    "keep_original": "Keep the original file",
     "collection": "Collection",
     "max_pages": "Page limit",
     "max_depth": "Link depth limit",
     "lines": "Items, one per line",
 }
 
+# The entry types offered first, as the ones most papers are; the rest of
+# biblatex's follow under their own heading.
+COMMON_ENTRY_TYPES: Final[tuple[str, ...]] = (
+    "article",
+    "inproceedings",
+    "book",
+    "incollection",
+    "thesis",
+    "report",
+    "online",
+    "misc",
+    "unpublished",
+)
+ENTRY_TYPES_COMMON = "Most papers"
+ENTRY_TYPES_OTHER = "Every other biblatex type"
+
 # A field's explanation, in an info tip beside its label, for the fields
 # whose name alone does not say enough.
 FIELD_TIPS: Final[dict[str, str]] = {
     "identifier": (
         "The arXiv ID, DOI or bibcode of the paper in the PDF. Fill it in "
-        "when the PDF does not show one, or shows the wrong one."
+        "when the PDF does not show one, or shows the wrong one. For a paper "
+        "with none, write local: and a name of your own, such as "
+        "local:smith-notes-2024, and give its title and entry type."
+    ),
+    "entry_type": (
+        "What the paper is, in biblatex's entry types: an article, a thesis, "
+        "a report. Left as the default, it is taken from the paper's source: "
+        "its .bib entry, the DOI registry, or online for an arXiv paper. A "
+        "paper with a local: identifier needs one."
     ),
     "citekey": "The key you cite it by in LaTeX or BibTeX.",
     "group": (
@@ -1253,14 +1316,24 @@ EMPTY_MEANS: Final[dict[str, str]] = {
     "title": "the paper's own title",
     "file_title": "first heading or file name",
     "citekey": "author, year, title",
+    "entry_type": "what the paper's source says",
     "project": "taken from the address",
     "file_project": "none (docs needs one)",
     "version": "taken from the address",
     "file_version": "the project's current version",
     "refresh": "pages already held are left as they are",
+    "keep_original": "only the converted text is kept",
     "max_pages": "300",
     "max_depth": "5",
 }
+
+
+def previewed_local(name: str) -> str:
+    """A PDF added as the reader's own paper, named by them (#727)."""
+    return (
+        f"Your own paper, local:{name}. Nothing outside kennis describes it, "
+        "so give its title and entry type."
+    )
 
 
 def group_empty_means(default_group: str | None) -> str:
@@ -1554,6 +1627,25 @@ STILL_RUNNING = "Still running."
 
 NOTHING_TO_SHOW = "That task finished with nothing to report."
 
+# What a finished change to one document did, by its job's kind, before
+# the document's title: a removal, from here or a terminal, said only that
+# it had nothing to report (trial 10.8, #726).
+ONE_DOCUMENT_CHANGES: Final[dict[str, str]] = {
+    "remove": "Removed",
+    "move": "Moved",
+    "copy": "Copied",
+}
+
+
+def saved_note(title: str) -> str:
+    """A finished `remember`, from the window, a terminal or an agent."""
+    return f"Saved {title}"
+
+
+def put_back(title: str) -> str:
+    """A finished putting back of one document."""
+    return f"Put back {title}"
+
 
 def job_crashed(crash: Exception) -> str:
     """A job that died of something kennis has no sentence for.
@@ -1587,6 +1679,15 @@ IMAGES_TIP = (
 )
 
 LOAD_IMAGES = "Load figures"
+
+# A document whose figures the reader chose to load, until it changes
+# (#734).
+IMAGES_REMEMBERED = (
+    "Figures from other sites are loaded for this document, as you chose, "
+    "until it changes."
+)
+
+STOP_LOADING_IMAGES = "Stop loading figures"
 
 NEVER_INDEXED = "Not indexed yet"
 SEARCHABLE = "Searchable"
@@ -1815,20 +1916,11 @@ def unknown_scope(asked: str, scopes: Sequence[str]) -> str:
     )
 
 
-# The tree's marks, after an editor's source-control view: quiet when
-# the index has a document as it stands, a letter when not. The letter is
-# what is seen; the sentence is its tooltip and what a screen reader says.
-STATE_LETTERS: Final[dict[str, str]] = {
-    "unindexed": "U",
-    "changed": "M",
-    "unreadable": "!",
-}
-
-STATE_WORDS: Final[dict[str, str]] = {
-    "unindexed": "Not indexed yet, so search cannot find it",
-    "changed": "Changed since last indexed, so search finds the old text",
-    "unreadable": "kennis cannot read this document's metadata",
-}
+# The tree's marks are `render/words.py`'s, which `kennis corpus tree`
+# draws too (#725). The letter is what is seen; the sentence is its
+# tooltip and what a screen reader says.
+STATE_LETTERS: Final = render_words.STATE_LETTERS
+STATE_WORDS: Final = render_words.STATE_WORDS
 
 ATTENTION_ONLY = "Show only what needs attention"
 
@@ -1842,6 +1934,12 @@ MENU_INDEX = "Index this collection"
 
 MOVE_GROUP_LABEL = "New group"
 MOVE_GROUP_EMPTY = "Empty for no group; a/b puts b inside a"
+MOVE_ACTION = "Move"
+
+
+def moving_document(title: str, collection: str) -> str:
+    """What the move dialog says it will refile."""
+    return f"'{title}' in {collection} will be filed in the group named here."
 
 
 def attention_count(count: int) -> str:
@@ -1966,9 +2064,15 @@ TAG_ACTION = "Tag"
 TAG_NAMES_LABEL = "Tags"
 TAG_NAMES_HINT = "calibration, to-cite"
 TAG_NAMES_HELP = (
-    "One word each, separated by commas; join words with a hyphen. "
-    "Tags are folded to lowercase."
+    "Type new tags, or tick tags in use: one word each, separated by "
+    "commas; join words with a hyphen. Tags are folded to lowercase."
 )
+# The tag dialog's picker (#50 item 4, #739 E).
+TAGS_IN_USE = "Tags in use"
+TAG_COUNT_TITLE = "How many passages and documents carry it"
+NO_TAG_MATCHES = "No tag in use matches what is typed."
+NEW_TAGS = "New"
+NEW_TAG_COLOUR = "Colour for the new tag"
 SEARCH_WITHIN_TAG = "Search within this tag"
 NO_TAGS = (
     "Nothing is tagged yet. Tag a passage from its card in the results, or a "
@@ -2028,6 +2132,13 @@ def already_tagged_with(title: str, names: Sequence[str]) -> str:
     return f"{title} was already tagged {', '.join(names)}."
 
 
+def comment_saved_on(title: str, comment: str | None) -> str:
+    """What a tag dialog answers when it changed the passage's comment."""
+    if not comment:
+        return f"Cleared the comment on {title}."
+    return f"Saved the comment on {title}."
+
+
 def remove_tag_from(name: str, title: str) -> str:
     """The label of a Remove button, for a screen reader."""
     return f"Remove the tag {name} from {title}"
@@ -2037,6 +2148,7 @@ def remove_tag_from(name: str, title: str) -> str:
 # Annotations: a selection of a document's text with tags and a comment (#50)
 
 ANNOTATE_SELECTION = "Annotate"
+SELECTION_ACTIONS = "Actions on the selected text"
 ANNOTATIONS_HEADING = "Annotations"
 NO_ANNOTATIONS = (
     "Select text in the document to annotate it with tags, a comment or both."
@@ -2051,7 +2163,8 @@ EDIT_THIS_ANNOTATION = "Edit the annotation"
 ANNOTATION_ON_DOCUMENT = "The whole document"
 ANNOTATION_DETACHED = "Its words are no longer in the document."
 ANNOTATION_TAGS_HELP = (
-    "Optional. One word each, separated by commas; join words with a hyphen."
+    "Optional. Type new tags, or tick tags in use: one word each, "
+    "separated by commas; join words with a hyphen."
 )
 SELECTION_NOT_FOUND = (
     "The selection could not be matched to the document's text. Select "
@@ -2190,6 +2303,7 @@ __all__ = [
     "COLLECTION_ICONS",
     "COMMENT_HINT",
     "COMMENT_LABEL",
+    "COMMON_ENTRY_TYPES",
     "CONTEXT_HEADING",
     "CONVERTER_MISSING",
     "CONVERTER_NAMES",
@@ -2221,6 +2335,8 @@ __all__ = [
     "EDIT_THIS_ANNOTATION",
     "EMPTY_MEANS",
     "EMPTY_PREFIX",
+    "ENTRY_TYPES_COMMON",
+    "ENTRY_TYPES_OTHER",
     "EVERYWHERE_LABEL",
     "EVERY_PROJECT",
     "FIELD_LABELS",
@@ -2234,6 +2350,7 @@ __all__ = [
     "HIDE_PASSAGE",
     "HOLDINGS_COLUMNS",
     "IMAGES_BLOCKED",
+    "IMAGES_REMEMBERED",
     "IMAGES_TIP",
     "INDEX_ACTION",
     "INDEX_EVERY",
@@ -2291,6 +2408,7 @@ __all__ = [
     "MODE_CHOICES",
     "MODE_DEFAULT",
     "MODE_LABEL",
+    "MOVE_ACTION",
     "MOVE_GROUP_EMPTY",
     "MOVE_GROUP_LABEL",
     "NEEDS_INDEXING",
@@ -2299,6 +2417,8 @@ __all__ = [
     "NEW_PROJECT_ACTION",
     "NEW_PROJECT_FOLDER",
     "NEW_PROJECT_PREAMBLE",
+    "NEW_TAGS",
+    "NEW_TAG_COLOUR",
     "NOTE_TEXT_LABEL",
     "NOTHING_FOUND",
     "NOTHING_HELD",
@@ -2325,6 +2445,8 @@ __all__ = [
     "NO_PDF",
     "NO_SUCH_JOB",
     "NO_TAGS",
+    "NO_TAG_MATCHES",
+    "ONE_DOCUMENT_CHANGES",
     "OPEN_AS_PAGE",
     "OPEN_AT_PASSAGE",
     "OPTIONAL",
@@ -2382,6 +2504,9 @@ __all__ = [
     "REBUILD_NOTE",
     "REBUILD_NOW",
     "RECENTS_CLEAR",
+    "RECENTS_EMPTY",
+    "RECENTS_EMPTY_ACTIONS",
+    "RECENTS_EMPTY_HEADING",
     "RECENTS_HEADING",
     "REMEMBER_ACTION",
     "REMEMBER_PLACEHOLDER",
@@ -2410,6 +2535,7 @@ __all__ = [
     "SEARCH_ACTION",
     "SEARCH_KEY_TITLE",
     "SEARCH_WITHIN_TAG",
+    "SELECTION_ACTIONS",
     "SELECTION_NOT_FOUND",
     "SELECTION_TOO_LONG",
     "SERVICE_GONE",
@@ -2451,6 +2577,7 @@ __all__ = [
     "STATUS_ICONS",
     "STILL_RUNNING",
     "STOPPED",
+    "STOP_LOADING_IMAGES",
     "SUPPLY_ACTION",
     "SUPPLY_FOR_THE_PACK",
     "SUPPLY_NOTHING_CHOSEN",
@@ -2465,12 +2592,14 @@ __all__ = [
     "SYNC_TIP",
     "TAGGED_PASSAGE",
     "TAGS_HEADING",
+    "TAGS_IN_USE",
     "TAG_ACTION",
     "TAG_COLOUR_AUTOMATIC",
     "TAG_COLOUR_LABEL",
     "TAG_COLOUR_NAMES",
     "TAG_COLOUR_OWN",
     "TAG_COLOUR_SET",
+    "TAG_COUNT_TITLE",
     "TAG_DOCUMENT",
     "TAG_NAMES_HELP",
     "TAG_NAMES_HINT",
@@ -2516,6 +2645,7 @@ __all__ = [
     "chip_included",
     "chip_later",
     "chooser_truncated",
+    "comment_saved_on",
     "corpus_at",
     "credential_tip",
     "describe_count",
@@ -2540,6 +2670,7 @@ __all__ = [
     "matches_heading",
     "menu_for",
     "more_from",
+    "moving_document",
     "no_page_at",
     "not_a_backup_folder",
     "not_a_count",
@@ -2548,9 +2679,11 @@ __all__ = [
     "overridden_by",
     "passage_label",
     "previewed_citekey",
+    "previewed_local",
     "previewed_open_copy",
     "previewed_project",
     "previewed_version",
+    "put_back",
     "remember_targets",
     "remove_tag_from",
     "removing_document",
@@ -2558,6 +2691,7 @@ __all__ = [
     "reset_label",
     "results_for",
     "returned",
+    "saved_note",
     "search_crumb",
     "search_hint_for",
     "searchable_short",

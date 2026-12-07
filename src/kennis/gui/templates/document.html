@@ -37,10 +37,16 @@
 <article id="{{ document_text_id }}" data-annotate-document="{{ annotating.document }}"{% if annotating.collection %} data-annotate-collection="{{ annotating.collection }}"{% endif %}{% if annotating.project %} data-annotate-project="{{ annotating.project }}"{% endif %}>
   <h1>{{ document.title }}</h1>
   {% if document.byline %}<p class="byline">{{ document.byline }}</p>{% endif %}
+  {# A corpus document's choice is a POST and is kept until the document
+     changes (#734); a bundle's lasts one page, by the address. #}
   {% if document.has_blocked_images and not load_remote_images %}
   {% from "tip.html" import tip %}
-  <div class="notice"><p>{{ blocked_note }} {{ tip("images", blocked_action, blocked_tip) }}
-    <a href="?images=on">{{ blocked_action }}</a></p></div>
+  <div class="notice"><p>{{ blocked_note }} {{ tip("images", blocked_action, blocked_tip) }}</p>
+    {% if figures_action %}<form method="post" action="{{ figures_action }}" class="figures-choice"><button type="submit" class="primary" name="load" value="on">{{ icon("image") }}<span>{{ blocked_action }}</span></button></form>
+    {% else %}<a class="button" href="?images=on">{{ icon("image") }}<span>{{ blocked_action }}</span></a>{% endif %}</div>
+  {% elif figures_remembered and document.has_blocked_images %}
+  <div class="notice quiet">{{ icon("image") }}<span>{{ remembered_note }}</span>
+    <form method="post" action="{{ figures_action }}" class="figures-choice"><button type="submit" name="load" value="off">{{ icon("image-off") }}<span>{{ stop_action }}</span></button></form></div>
   {% endif %}
   {% if mark_withheld %}
   <p class="notice quiet">{{ icon("info") }}<span>{{ mark_withheld }}</span></p>
@@ -51,9 +57,14 @@
      colours `is_hex_colour` accepted, never from anything typed as is. #}
   {% if highlight_css %}<style data-highlight-colours>{{ highlight_css | safe }}</style>{% endif %}
 </article>
-{# Offered beside a selection of the text, placed and shown by
-   `annotate.js`; its words are the server's. #}
-<button type="button" class="annotate-selection" hidden>{{ icon("pencil") }}<span>{{ annotate_selection }}</span></button>
+{# Offered over a selection of the text (#739, B1), placed and shown by
+   `annotate.js` above the selection, so it never covers the line under
+   it; its words are the server's. Copy is drawn only where the clipboard
+   can be reached, as a hit's is. #}
+<div class="selection-bar" role="toolbar" aria-label="{{ selection_actions }}" hidden>
+<button type="button" class="annotate-selection">{{ icon("pencil") }}<span>{{ annotate_selection }}</span></button>
+<button type="button" class="copy-selection" data-copied="{{ copied_citation }}">{{ icon("copy") }}<span>{{ copy_label }}</span></button>
+</div>
 </div>
 </div>
 {% from "resize.html" import handle %}

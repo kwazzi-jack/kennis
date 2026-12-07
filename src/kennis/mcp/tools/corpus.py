@@ -42,6 +42,7 @@ def list_corpus(collection: str | None = None, detail: Detail = "summary") -> st
     `detail="documents"` adds a row per document with the `document_id`
     `read` takes - copy one from here, never construct it.
 
+    With no `collection`, the tags in use and the installed packs follow.
     The `context` bundle is not listed: it lives in the project's
     repository and its files are read with native file tools.
     """
@@ -87,7 +88,24 @@ def list_corpus(collection: str | None = None, detail: Detail = "summary") -> st
             )
     if collection is None:
         lines.extend(_tags_in_use(corpus_root))
+        lines.extend(_installed_packs(corpus_root))
     return "\n".join(lines)
+
+
+def _installed_packs(corpus_root: Path) -> list[str]:
+    """A line per installed pack, in `kennis pack list`'s words and order
+    (#724). Only for the whole corpus: a pack declares into several
+    collections, so it belongs to none of them."""
+    from kennis.render.packs import describe_installed
+
+    listing = api.pack_listing(corpus_root)
+    if not listing.packs:
+        return []
+    ordered = sorted(listing.packs, key=lambda one: one.state.pack_id)
+    return [
+        "packs:",
+        *(f"  {one.state.pack_id}: {describe_installed(one)}" for one in ordered),
+    ]
 
 
 def _missing_pack_papers(corpus_root: Path) -> list[str]:

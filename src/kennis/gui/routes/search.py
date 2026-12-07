@@ -319,14 +319,19 @@ def serve_search(
         project=project,
         tags=tag or (),
     )
-    # Only with no query. With one, the results have that space -
-    # a page showing both would put what was looked for before
-    # beside what was just found, which is two answers to one
-    # question.
+    _with_recents(context, q)
+    return TEMPLATES.TemplateResponse(request, "search.html", context)
+
+
+def _with_recents(context: dict[str, object], q: str) -> None:
+    """The recent searches, only with no query: with one, the results have
+    that space - a page showing both would put what was looked for before
+    beside what was just found, which is two answers to one question. With
+    none recorded, the first things to do (#740)."""
     context["recents"] = [] if q.strip() else shown_recents(history.recent())
+    context["offer_start"] = not q.strip()
     context["recents_heading"] = words.RECENTS_HEADING
     context["recents_clear"] = words.RECENTS_CLEAR
-    return TEMPLATES.TemplateResponse(request, "search.html", context)
 
 
 @router.get("/history/clear")
@@ -354,6 +359,7 @@ def clear_history(request: Request) -> Response:
         return RedirectResponse("/", status_code=303)
     context = _hits_context("", EVERY_SCOPE, words.MODE_DEFAULT)
     context["recents"] = []
+    context["offer_start"] = True
     context["recents_heading"] = words.RECENTS_HEADING
     context["recents_clear"] = words.RECENTS_CLEAR
     return TEMPLATES.TemplateResponse(request, "recents.html", context)
@@ -385,7 +391,12 @@ def serve_hits(
         project=project,
         tags=tag or (),
     )
-    answer = TEMPLATES.TemplateResponse(request, "hits.html", context)
+    # The recents too, out of band: the page drawn for this address shows
+    # them only with no query, and a typed search must leave the page its
+    # reload would draw (#741).
+    _with_recents(context, q)
+    context["oob"] = True
+    answer = TEMPLATES.TemplateResponse(request, "hits-answer.html", context)
     # **The address the reader should end up at, not the one that
     # was fetched.** `hx-push-url="true"` pushes the request URL,
     # which is this route - so Back and reload rendered the bare

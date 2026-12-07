@@ -5,13 +5,14 @@ never kept, so they are converted again - with MinerU 4, text and images,
 under the same identifier - and `tags.yml` becomes annotations. A
 standalone script that decides by reading the corpus and changes it only
 through `kennis` commands, run here through the command line in this
-process, with every host answering 404 here.
+process, with every host answering 503 - no answer - here.
 """
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -79,11 +80,12 @@ def ran(arguments: Sequence[str]) -> int:
 
 
 @pytest.fixture(autouse=True)
-def every_host_answers_404(monkeypatch: pytest.MonkeyPatch) -> None:
+def every_host_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     def answered(
         transport: httpx.HTTPTransport, outgoing: httpx.Request
     ) -> httpx.Response:
-        return httpx.Response(404, request=outgoing)
+        # 503, no answer: arXiv's 404 says a paper does not exist (#723).
+        return httpx.Response(503, request=outgoing)
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", answered)
 
@@ -415,9 +417,122 @@ def test_an_apply_backs_the_corpus_up_before_anything_else(
             return 0, ""
         return through_the_command_line(arguments, capture)
 
-    upgrade.upgrade_corpus(corpus, run=recording, apply=True, backup=True)
+    upgrade.upgrade_corpus(
+        corpus, run=recording, apply=True, backup=True, has_terminal=lambda: True
+    )
 
     assert asked[0] == ["backup", "create"]
+
+
+# ---------------------------------------------------------------------------
+# A backup already made, and no terminal to ask for a password (#691)
+# ---------------------------------------------------------------------------
+
+
+def a_backup_written(folder: Path, at: float) -> Path:
+    """A file where kennis writes its backup, written at `at` (epoch)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / "kennis-corpus.7z"
+    archive.write_bytes(b"7z\xbc\xaf\x27\x1c")
+    os.utime(archive, (at, at))
+    return archive
+
+
+def last_commit_time(corpus: Path) -> float:
+    return float(
+        subprocess.run(
+            ["git", "-C", str(corpus), "log", "-1", "--format=%ct"],
+            capture_output=True,
+            text=True,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        ).stdout.strip()
+    )
+
+
+def asked_of(
+    corpus: Path, folder: Path, *, has_terminal: bool = True
+) -> list[list[str]]:
+    asked: list[list[str]] = []
+
+    def recording(arguments: Sequence[str], capture: bool = False) -> tuple[int, str]:
+        asked.append(list(arguments))
+        if list(arguments) == ["backup", "create"]:
+            return 0, ""
+        return through_the_command_line(arguments, capture)
+
+    upgrade.upgrade_corpus(
+        corpus,
+        run=recording,
+        apply=True,
+        backup=True,
+        backup_folder=folder,
+        has_terminal=lambda: has_terminal,
+    )
+    return asked
+
+
+def test_a_backup_newer_than_every_change_is_not_written_again(
+    corpus: Path, pack_paper: Document, tmp_path: Path
+) -> None:
+    folder = tmp_path / "backups"
+    a_backup_written(folder, last_commit_time(corpus) + 60)
+
+    asked = asked_of(corpus, folder, has_terminal=False)
+
+    assert ["backup", "create"] not in asked
+    assert asked, "the upgrade itself went on"
+
+
+def test_a_backup_older_than_the_last_change_is_written_again(
+    corpus: Path, pack_paper: Document, tmp_path: Path
+) -> None:
+    folder = tmp_path / "backups"
+    a_backup_written(folder, last_commit_time(corpus) - 60)
+
+    assert asked_of(corpus, folder)[0] == ["backup", "create"]
+
+
+def test_a_change_not_yet_recorded_is_in_no_backup(
+    corpus: Path, pack_paper: Document, tmp_path: Path
+) -> None:
+    folder = tmp_path / "backups"
+    a_backup_written(folder, last_commit_time(corpus) + 60)
+    pack_paper.md_path.write_text(
+        pack_paper.md_path.read_text(encoding="utf-8") + "\nA hand edit.\n",
+        encoding="utf-8",
+    )
+
+    assert asked_of(corpus, folder)[0] == ["backup", "create"]
+
+
+def test_with_no_terminal_for_the_password_nothing_is_run(
+    corpus: Path, pack_paper: Document, tmp_path: Path
+) -> None:
+    """From an agent's shell or a pipe, `backup create` cannot ask and exits
+    130 after the plan was printed (Brian, 2026-12-01)."""
+    asked: list[list[str]] = []
+    head = head_of(corpus)
+
+    def recording(arguments: Sequence[str], capture: bool = False) -> tuple[int, str]:
+        asked.append(list(arguments))
+        return through_the_command_line(arguments, capture)
+
+    with pytest.raises(upgrade.StepFailed) as stopped:
+        upgrade.upgrade_corpus(
+            corpus,
+            run=recording,
+            apply=True,
+            backup=True,
+            backup_folder=tmp_path / "no-backups",
+            has_terminal=lambda: False,
+        )
+
+    assert asked == []
+    assert head_of(corpus) == head
+    assert "terminal" in str(stopped.value)
+    assert "--no-backup" in str(stopped.value)
 
 
 def test_a_tag_s_colour_is_kept(corpus: Path, pack_paper: Document) -> None:
@@ -594,3 +709,174 @@ def test_a_paper_that_could_not_be_put_back_is_named_with_its_command(
     assert not remaining.is_empty()
     report = "\n".join(upgrade.described(remaining))
     assert f"kennis corpus restore {pack_paper.id}" in report
+
+
+# ---------------------------------------------------------------------------
+# An arXiv paper whose equations were kept as tables (#737)
+# ---------------------------------------------------------------------------
+# Fetched again from arXiv through kennis, which now writes each LaTeXML
+# equation table as display maths. The table row is what the old converter
+# wrote for an equation; a paper holding one is planned, one without is not.
+
+ARXIV_ID = "2409.19750"
+EQUATION_PAGE = (
+    '<html><body><article class="ltx_document"><h1>A Paper</h1>'
+    "<p>Before.</p>"
+    '<table class="ltx_equation ltx_eqn_table"><tbody>'
+    '<tr class="ltx_equation ltx_eqn_row">'
+    '<td class="ltx_eqn_cell ltx_eqn_center_padleft"></td>'
+    '<td class="ltx_eqn_cell ltx_align_center">'
+    '<math alttext="a=|G|^{2}" display="block">M</math></td>'
+    '<td class="ltx_eqn_cell ltx_eqn_center_padright"></td>'
+    '<td class="ltx_eqn_cell ltx_eqn_eqno"><span class="ltx_tag">(1)</span></td>'
+    "</tr></tbody></table><p>After.</p></article></body></html>"
+)
+OLD_EQUATION_ROW = "|  | $$a=|G|^{2}$$ |  | (1) |"
+NEW_EQUATION = "$$a=|G|^{2}\\tag{1}$$"
+PACK_FROM_ARXIV = (
+    'kennis:\n  schema_version: 1\npack:\n  id: beta\n  name: n\n  version: "1.0.0"\n'
+    "corpus:\n"
+    "  literature:\n"
+    "    - citekey: welmanPaper2024\n"
+    '      title: "A Paper"\n'
+    '      authors: ["Welman, B."]\n'
+    "      year: 2024\n"
+    f'      identifier: "{ARXIV_ID}"\n'
+    "      group: fetched\n"
+)
+
+
+@pytest.fixture
+def arxiv_renders(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
+    """arXiv's HTML rendering of the paper; every other address answers
+    503. `answering["html"] = False` makes the rendering answer 503 too."""
+    answering = {"html": True}
+
+    def answered(
+        transport: httpx.HTTPTransport, outgoing: httpx.Request
+    ) -> httpx.Response:
+        if outgoing.url.path == "/robots.txt":
+            return httpx.Response(404, request=outgoing)
+        rendering = outgoing.url.host == "arxiv.org" and outgoing.url.path.startswith(
+            "/html/"
+        )
+        if rendering and answering["html"]:
+            return httpx.Response(
+                200,
+                text=EQUATION_PAGE,
+                headers={"content-type": "text/html"},
+                request=outgoing,
+            )
+        return httpx.Response(503, request=outgoing)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", answered)
+    return answering
+
+
+def as_the_old_converter_left_it(paper: Document, corpus: Path) -> None:
+    text = paper.md_path.read_text(encoding="utf-8")
+    assert NEW_EQUATION in text, "the fixture's paper has no equation to age"
+    paper.md_path.write_text(
+        text.replace(NEW_EQUATION, OLD_EQUATION_ROW), encoding="utf-8", newline="\n"
+    )
+    commit_by_hand(corpus, "as the old converter left it")
+
+
+@pytest.fixture
+def fetched_paper(corpus: Path, arxiv_renders: dict[str, bool]) -> Document:
+    """The user's paper, fetched from arXiv by its number."""
+    added = ran(
+        [
+            "corpus",
+            "add",
+            "-l",
+            ARXIV_ID,
+            "--citekey",
+            "welmanOwn2024",
+            "--group",
+            "mine",
+        ]
+    )
+    assert added == 0
+    [paper] = papers_in(corpus)
+    as_the_old_converter_left_it(paper, corpus)
+    return paper
+
+
+@pytest.fixture
+def fetched_pack_paper(
+    corpus: Path, tmp_path: Path, arxiv_renders: dict[str, bool]
+) -> Document:
+    pack_file = tmp_path / "beta" / "beta.ken.yml"
+    pack_file.parent.mkdir()
+    pack_file.write_text(PACK_FROM_ARXIV, encoding="utf-8")
+    update_pack(pack_file)
+    assert ran(["pack", "install", str(pack_file)]) == 0
+    assert ran(["corpus", "sync"]) == 0
+    [paper] = papers_in(corpus)
+    as_the_old_converter_left_it(paper, corpus)
+    return paper
+
+
+def test_an_arxiv_paper_with_an_equation_table_is_planned(
+    corpus: Path, fetched_paper: Document
+) -> None:
+    plan = upgrade.plan_upgrade(corpus)
+
+    assert [paper.document_id for paper in plan.refetched_own] == [fetched_paper.id]
+    assert plan.own == () and plan.from_packs == ()
+    assert any(fetched_paper.id in line for line in upgrade.described(plan))
+
+
+def test_an_arxiv_paper_without_one_is_not_planned(
+    corpus: Path, arxiv_renders: dict[str, bool]
+) -> None:
+    assert ran(["corpus", "add", "-l", ARXIV_ID]) == 0
+
+    assert upgrade.plan_upgrade(corpus).is_empty()
+
+
+def test_the_user_s_arxiv_paper_comes_back_with_display_maths(
+    corpus: Path, fetched_paper: Document
+) -> None:
+    remaining = applied(corpus)
+
+    [paper] = papers_in(corpus)
+    assert isinstance(paper.frontmatter, LiteratureFrontmatter)
+    assert paper.id == fetched_paper.id
+    assert paper.frontmatter.owner == "user"
+    assert paper.frontmatter.bib.citekey == "welmanOwn2024"
+    assert paper.md_path.parent.name == "mine" or "mine" in paper.md_path.parts
+    assert NEW_EQUATION in paper.body
+    assert OLD_EQUATION_ROW not in paper.body
+    assert remaining.is_empty()
+
+
+def test_a_pack_s_arxiv_paper_comes_back_with_display_maths(
+    corpus: Path, fetched_pack_paper: Document
+) -> None:
+    plan = upgrade.plan_upgrade(corpus)
+    assert [paper.document_id for paper in plan.refetched_from_packs] == [
+        fetched_pack_paper.id
+    ]
+
+    applied(corpus)
+
+    [paper] = papers_in(corpus)
+    assert paper.id == fetched_pack_paper.id
+    assert paper.frontmatter.owner == "pack:beta"
+    assert NEW_EQUATION in paper.body
+    assert upgrade.plan_upgrade(corpus).is_empty()
+
+
+def test_an_arxiv_paper_that_could_not_be_fetched_again_is_put_back(
+    corpus: Path, fetched_paper: Document, arxiv_renders: dict[str, bool]
+) -> None:
+    arxiv_renders["html"] = False
+
+    remaining = applied(corpus)
+
+    [paper] = papers_in(corpus)
+    assert paper.id == fetched_paper.id
+    assert OLD_EQUATION_ROW in paper.body
+    assert [one.document_id for one in remaining.put_back] == [fetched_paper.id]

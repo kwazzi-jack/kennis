@@ -176,7 +176,13 @@ REQUIRED_FIELDS = {
 # Which of `words.EMPTY_MEANS` each tab's optional fields say, written by
 # hand (#373); `group` is `words.group_empty_means`, which reads the settings.
 EMPTY_MEANS_OF = {
-    "paper": {"identifier": "identifier", "title": "title", "citekey": "citekey"},
+    "paper": {
+        "identifier": "identifier",
+        "title": "title",
+        "citekey": "citekey",
+        "entry_type": "entry_type",
+        "keep_original": "keep_original",
+    },
     "site": {
         "project": "project",
         "version": "version",
@@ -188,6 +194,7 @@ EMPTY_MEANS_OF = {
         "title": "file_title",
         "project": "file_project",
         "version": "file_version",
+        "keep_original": "keep_original",
     },
     "group": {},
 }
@@ -230,11 +237,17 @@ def test_every_field_says_whether_it_is_needed_and_what_empty_means(
             control = re.search(
                 rf'<input id="add-{name.group(1)}" type="(?:text|number)"[^>]*>', row
             )
+            # A dropdown says it in its empty option, the one it starts on.
+            dropdown = re.search(
+                rf'<select id="add-{name.group(1)}"[^>]*>\s*'
+                r'<option value="" selected>([^<]*)</option>',
+                row,
+            )
             # A checkbox has no placeholder: what unticked means is beside it.
             placeholder = (
                 re.search(r'placeholder="([^"]*)"', control.group(0))
                 if control
-                else checkbox
+                else checkbox or dropdown
             )
             assert placeholder, row
             said = unescape(placeholder.group(1))
@@ -255,7 +268,9 @@ def test_every_field_says_whether_it_is_needed_and_what_empty_means(
                 "identifier",
                 "title",
                 "citekey",
+                "entry_type",
                 "group",
+                "keep_original",
             },
         ),
         (
@@ -272,6 +287,7 @@ def test_every_field_says_whether_it_is_needed_and_what_empty_means(
                 "group",
                 "project",
                 "version",
+                "keep_original",
             },
         ),
     ],
@@ -280,7 +296,7 @@ def test_each_tab_asks_only_its_own_fields(
     client: TestClient, kind: str, fields: set[str]
 ):
     dialog = dialog_of(client, kind)
-    named = set(re.findall(r'<(?:input|textarea)[^>]*\bname="([^"]+)"', dialog))
+    named = set(re.findall(r'<(?:input|textarea|select)[^>]*\bname="([^"]+)"', dialog))
 
     # Hidden bookkeeping rather than fields: the kind, a fixed collection,
     # and what the Paper preview filled in.
@@ -1910,3 +1926,225 @@ def test_unversioned_chosen_in_the_form_reaches_the_add(
     finished(app)
 
     assert adds[0][2].version == "unversioned"
+
+
+# ---------------------------------------------------------------------------
+# Keeping the original (trial 9.1 and 10.3, #718)
+# ---------------------------------------------------------------------------
+
+
+def keep_original_box(dialog: str) -> str:
+    found = re.findall(r'<input[^>]*\bname="keep_original"[^>]*>', dialog)
+    assert len(found) == 1, found
+    return found[0]
+
+
+@pytest.mark.parametrize("kind", ["paper", "file"])
+@pytest.mark.parametrize("setting", [True, False])
+def test_the_keep_original_box_is_drawn_as_the_setting_says(
+    client: TestClient, kind: str, setting: bool
+):
+    """`corpus add --keep-original` decides for one add, and the setting
+    when it is not given; the window's box is that choice, drawn from the
+    setting."""
+    assert (
+        CliRunner()
+        .invoke(main, ["config", "set", "corpus.keep_original", str(setting).lower()])
+        .exit_code
+        == 0
+    )
+
+    box = keep_original_box(dialog_of(client, kind))
+
+    assert 'type="checkbox"' in box
+    assert (" checked" in box) is setting
+
+
+@pytest.mark.parametrize("ticked", [True, False])
+def test_the_keep_original_box_decides_the_add_whatever_the_setting(
+    app: FastAPI, client: TestClient, adds: list[AddCall], ticked: bool
+):
+    """Drawn against the setting, so the box and not the setting decides:
+    the setting says the opposite of what is sent."""
+    assert (
+        CliRunner()
+        .invoke(
+            main, ["config", "set", "corpus.keep_original", str(not ticked).lower()]
+        )
+        .exit_code
+        == 0
+    )
+    sent = {
+        "kind": "file",
+        "collection": "notes",
+        "identifiers": str(a_note_source(client)),
+    }
+    if ticked:
+        sent["keep_original"] = "on"
+
+    client.post("/add", data=sent, headers=HTMX)
+    finished(app)
+
+    assert adds[0][2].keep_original is ticked
+
+
+def a_note_source(client: TestClient) -> Path:
+    path = Path.cwd() / "jottings.md"
+    path.write_text("# Jottings\n", encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# A paper's entry type (#728): the command line's --entry-type, in the window
+# ---------------------------------------------------------------------------
+
+# biblatex's entry types, written by hand from its manual's section 2.1
+# (#373), not read from the module that offers them.
+BIBLATEX_ENTRY_TYPES = {
+    "article",
+    "book",
+    "mvbook",
+    "inbook",
+    "bookinbook",
+    "suppbook",
+    "booklet",
+    "collection",
+    "mvcollection",
+    "incollection",
+    "suppcollection",
+    "dataset",
+    "manual",
+    "misc",
+    "online",
+    "patent",
+    "periodical",
+    "suppperiodical",
+    "proceedings",
+    "mvproceedings",
+    "inproceedings",
+    "reference",
+    "mvreference",
+    "inreference",
+    "report",
+    "set",
+    "software",
+    "thesis",
+    "unpublished",
+    "xdata",
+}
+
+
+def entry_type_select(dialog: str) -> Tag:
+    select = BeautifulSoup(dialog, "html.parser").find(
+        "select", attrs={"name": "entry_type"}
+    )
+    assert isinstance(select, Tag), "the Paper tab draws no entry type"
+    return select
+
+
+def test_the_paper_tab_offers_every_biblatex_entry_type_and_none(client: TestClient):
+    options = entry_type_select(dialog_of(client, "paper")).find_all("option")
+
+    values = [str(option.get("value")) for option in options]
+    assert values[0] == "", "empty first: the type the paper's source gives"
+    assert options[0].has_attr("selected")
+    assert set(values[1:]) == BIBLATEX_ENTRY_TYPES
+    assert len(values[1:]) == len(BIBLATEX_ENTRY_TYPES)
+
+
+@pytest.mark.parametrize("source", ["identifier", "pdf"])
+def test_an_entry_type_chosen_in_the_form_reaches_the_add(
+    client: TestClient, adds: list[AddCall], source: str
+):
+    """Either way in: a PDF with `local:` needs one as much as an
+    identifier's paper may want one corrected."""
+    select = entry_type_select(dialog_of(client, "paper"))
+    (report,) = [
+        option
+        for option in select.find_all("option")
+        if option.get("value") == "report"
+    ]
+    client.post(
+        "/add",
+        data={
+            "kind": "paper",
+            "collection": "literature",
+            "source": source,
+            "identifiers": "2409.19750",
+            "pdf": "",
+            "identifier": "local:mine-2024" if source == "pdf" else "",
+            "title": "My report" if source == "pdf" else "",
+            str(select.get("name")): str(report.get("value")),
+        },
+        files=(
+            [("upload", ("paper.pdf", b"%PDF-1.4\n", "application/pdf"))]
+            if source == "pdf"
+            else None
+        ),
+        headers=HTMX,
+    )
+    finished(client.app)
+
+    [(_, _, options)] = adds
+    assert options.entry_type == "report"
+
+
+def test_no_entry_type_chosen_leaves_it_to_the_paper_s_source(
+    client: TestClient, adds: list[AddCall]
+):
+    client.post(
+        "/add",
+        data={
+            "kind": "paper",
+            "collection": "literature",
+            "identifiers": "2409.19750",
+            "entry_type": "",
+        },
+        headers=HTMX,
+    )
+    finished(client.app)
+
+    [(_, _, options)] = adds
+    assert options.entry_type is None
+
+
+def test_an_entry_type_biblatex_lacks_is_refused_in_the_form(
+    client: TestClient, adds: list[AddCall]
+):
+    refused = client.post(
+        "/add",
+        data={
+            "kind": "paper",
+            "collection": "literature",
+            "identifiers": "2409.19750",
+            "entry_type": "phdthesis",
+        },
+        headers=HTMX,
+    )
+
+    # Beside the still-filled fields, not on the bar with the dialog closed,
+    # which is what the window's general handler would answer (#475).
+    assert refused.headers.get("HX-Retarget") == "#add-problem"
+    assert "biblatex calls it 'thesis'" in unescape(refused.text)
+    assert adds == []
+
+
+@pytest.mark.parametrize(
+    ("identifier", "said"),
+    [
+        ("local:mine-2024", "local:mine-2024"),
+        ("local:Mine 2024", "lowercase letters and digits"),
+    ],
+)
+def test_a_pdf_s_local_name_is_previewed_not_called_unrecognised(
+    client: TestClient, identifier: str, said: str
+):
+    answer = client.get(
+        "/add/preview/paper",
+        params={"source": "pdf", "pdf": "", "identifier": identifier},
+        headers=HTMX,
+    )
+    shown = " ".join(BeautifulSoup(answer.text, "html.parser").get_text(" ").split())
+
+    assert words.PREVIEW_UNRECOGNISED not in shown
+    assert said in shown

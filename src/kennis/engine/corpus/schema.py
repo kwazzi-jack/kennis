@@ -196,6 +196,14 @@ class Bibliography(BaseModel):
     # pre-arXiv paper reliably has - recorded so such a paper can still be
     # deduplicated, never resolved, since that needs the ADS API and a key.
     bibcode: str | None = None
+    # The name its reader gave a paper with no published identifier,
+    # `--identifier local:<name>` (#727): deduplicated as the others are,
+    # resolved by nothing.
+    local: str | None = None
+    # What the document is, in biblatex's entry types (#728): from a `.bib`
+    # entry, the DOI registry, or the reader. A description, so never part
+    # of the identifier.
+    entry_type: str | None = None
 
 
 class LiteratureFrontmatter(DocumentFrontmatter):

@@ -174,11 +174,11 @@ def say_waiting(news: Notice) -> None:
     """A task asked for behind others says so before it begins (14b): the
     service runs one write at a time in a lane, and silence while one waits
     reads as a hang. A task begun names its keys under its bar."""
-    from kennis.render.words import task_keys, waiting_for
+    from kennis.render.words import WAITING, task_keys, waiting_behind
 
     match news:
         case Queued():
-            display.note(waiting_for(news.behind, news.ahead))
+            display.operation(WAITING, waiting_behind(news.behind, news.ahead))
         case Started():
             display.set_task_keys(task_keys(news.job, windows=sys.platform == "win32"))
         case Began():

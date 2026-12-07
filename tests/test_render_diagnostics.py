@@ -39,7 +39,12 @@ EVERY_CONDITION: tuple[DiagnosticDetail, ...] = (
     MetadataUnavailable(identifier="1101.1764"),
     NoPagesDiscovered(base_url="https://x.example", mode="sphinx", path_prefix=None),
     PassagesCutShort(
-        model="BAAI/bge-small-en-v1.5", limit=512, count=3, total=40, shortened=False
+        collection="docs",
+        model="BAAI/bge-small-en-v1.5",
+        limit=512,
+        count=3,
+        total=40,
+        shortened=False,
     ),
 )
 

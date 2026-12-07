@@ -285,6 +285,40 @@ class Jobs:
         self._changed()
         return job
 
+    def run_here[T](self, kind: str, work: Callable[[EventSink], T]) -> T:
+        """Run `work` on this thread as a task the register lists, and
+        answer what it answered or raise what it raised (#733).
+
+        For a write a front end answers inside its request - a removal, a
+        putting back, a return - which the command line reaches as a job
+        and the window did not, so Activity listed one and not the other.
+        In no lane: waiting there would hold the request behind a long
+        conversion, where the operation itself waits only for the corpus.
+        `_run` is the lane's own, so the log, cancellation and the failure
+        kept are the same.
+        """
+        job = Job(id=new_job_id(), kind=kind, lane="")
+        with self._guard:
+            self._forget_the_old()
+            self._jobs[job.id] = job
+        self._changed()
+        answered: list[T] = []
+
+        def kept(events: EventSink) -> T:
+            answer = work(events)
+            answered.append(answer)
+            return answer
+
+        try:
+            _run(job, kept)
+        finally:
+            self._changed()
+        if job.error is not None:
+            raise job.error
+        if job.crash is not None:
+            raise job.crash
+        return answered[0]
+
     def refuse(self, kind: str, error: KennisError) -> Job:
         """Record a task that ended before it began.
 

@@ -200,13 +200,24 @@ def tree_command(collection: str | None) -> None:
     deliberate: a tree is a picture of what is on disk, and a document kennis
     cannot read is exactly the one a reader needs to be shown.
     """
+    from kennis.render.words import STATE_LETTERS, STATE_WORDS
+
+    drawn: set[str] = set()
     for held in api.tree(existing_corpus().corpus_root, collection):
         display.operation(held.collection.capitalize())
         for entry in held.entries:
             if entry.group:
                 display.tree_group(entry.name, entry.depth)
-            else:
-                display.tree_document(entry.identifier, entry.name, entry.depth)
+                continue
+            mark = STATE_LETTERS[entry.state] if entry.state else ""
+            display.tree_document(entry.identifier, entry.name, entry.depth, mark=mark)
+            if entry.state:
+                drawn.add(entry.state)
+    # The window's tooltip, said once for the letters drawn (#725).
+    for state in sorted(drawn):
+        display.detail(STATE_LETTERS[state], STATE_WORDS[state])
+    if drawn:
+        display.next_step("kennis corpus index")
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +244,20 @@ def tree_command(collection: str | None) -> None:
     default=None,
     help="Retain the source bytes beside the markdown.",
 )
-@click.option("--identifier", help="arXiv id, DOI or bibcode. Literature only.")
+@click.option(
+    "--identifier",
+    help=(
+        "arXiv id, DOI or bibcode, or local:<name> for a paper with none "
+        "(needs --title and --entry-type). Literature only."
+    ),
+)
+@click.option(
+    "--entry-type",
+    help=(
+        "What the paper is, in biblatex's entry types: article, report, "
+        "thesis... Literature only."
+    ),
+)
 @click.option("--citekey", help="Citekey to use instead of a derived one.")
 @click.option("--project", help="The docs project a page belongs to. Docs only.")
 @click.option(
@@ -264,6 +288,7 @@ def add_command(
     group: str | None,
     keep_original: bool | None,
     identifier: str | None,
+    entry_type: str | None,
     citekey: str | None,
     project: str | None,
     docs_version: str | None,
@@ -298,6 +323,7 @@ def add_command(
             else keep_original
         ),
         identifier=identifier,
+        entry_type=entry_type,
         citekey=citekey,
         unpaywall_email=context.settings.literature.unpaywall_email,
         project=project,
@@ -670,10 +696,13 @@ def move_command(
     )
     report_restored(written.restored)
     moved = written.result
-    # Forward slashes on every system, as a document is addressed everywhere
-    # else (`layout.relative_to_corpus`); Windows printed backslashes (#532).
-    within = moved.md_path.relative_to(corpus_root / moved.collection).as_posix()
-    display.operation("Moved", f"{moved.id}  {within}")
+    # By its place in the corpus, as `corpus list` names it (#707, #726),
+    # with forward slashes on every system (#532).
+    from kennis.engine.corpus.layout import place_in_corpus
+
+    display.operation(
+        "Moved", f"{moved.id}  {place_in_corpus(moved.md_path, corpus_root)}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -818,8 +847,31 @@ def return_command(commit: str, yes: bool) -> None:
             changed=returned.changed,
         ),
     )
-    if returned.added or returned.removed or returned.changed:
+    if (returned.added or returned.removed or returned.changed) and _an_index_behind(
+        corpus_root
+    ):
         display.next_step("kennis corpus index", note=RETURN_NEEDS_AN_INDEX)
+
+
+def _an_index_behind(corpus_root: Path) -> bool:
+    """Whether any built index no longer has its collection as it stands.
+
+    A return back to where the index was built changes files and leaves
+    every index as it should be, and the hint to index was printed all the
+    same (trial 5.9, #726). Asked of `corpus status`'s own freshness, so the
+    two cannot disagree. A collection holding documents and no index is
+    behind too: nothing in it is searchable until one is built.
+    """
+    return any(
+        bool(held.facts)
+        if held.freshness is None
+        else (
+            held.freshness.state != "in step"
+            or bool(held.freshness.added or held.freshness.changed)
+            or bool(held.freshness.gone)
+        )
+        for held in api.status(corpus_root).collections
+    )
 
 
 # ---------------------------------------------------------------------------

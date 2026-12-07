@@ -29,6 +29,8 @@ you should be prepared to rebuild. Expect bugs.
 test suite in CI. **Windows is not yet working properly**: CI runs the tests
 there, but kennis is not used on Windows, and Windows users should expect
 far more bugs than on Linux. Running kennis under WSL has not been tried.
+What is known not to work yet is listed in
+[Known issues](https://kwazzi-jack.github.io/kennis/reference/known-issues/).
 
 ## Install
 
@@ -154,6 +156,8 @@ tool that changes anything. See
   what the two measures mean and how hits are ranked
 - [Commands](https://kwazzi-jack.github.io/kennis/reference/cli/), generated
   from the code
+- [Known issues](https://kwazzi-jack.github.io/kennis/reference/known-issues/):
+  problems seen and not yet fixed, why, and what to do about them
 
 ## Your data
 

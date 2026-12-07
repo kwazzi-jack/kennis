@@ -221,6 +221,30 @@ class RetrievalSettings(BaseModel):
             "machines; anything else needs an embedding backend."
         ),
     )
+    # How long a search keeps a collection's index in memory (Brian,
+    # 2026-12-03, GitHub #9). Reading an index is most of a search's time
+    # on a real corpus - 0.6 s for 12380 chunks, nearly all of it the
+    # chunks' text - and holding all three of Brian's was 265 MB (#747).
+    index_memory: Literal["adaptive", "performance", "efficient"] = Field(
+        default="adaptive",
+        description=(
+            "How long the kennis service keeps a collection's index in memory "
+            "between searches. adaptive: from its first search until "
+            "retrieval.adaptive_minutes pass without one. performance: the "
+            "default collections' from the service's start, every index until "
+            "the service stops - fastest, most memory. efficient: read for "
+            "each search and dropped - least memory, slowest."
+        ),
+    )
+    adaptive_minutes: float = Field(
+        default=5.0,
+        gt=0,
+        le=1440,
+        description=(
+            "With retrieval.index_memory adaptive, the minutes an index is "
+            "kept without a search of it before it is freed."
+        ),
+    )
     scores: Literal["human", "raw", "none"] = Field(
         default="human",
         description=(

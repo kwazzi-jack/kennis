@@ -16,6 +16,7 @@ from click.testing import CliRunner
 
 from in_process import InProcessServices
 from kennis.cli.__main__ import main
+from kennis.client.calls import Notice, Started
 from kennis.engine.errors import InputError, TaskStopped
 from kennis.engine.history.repository import Repository
 
@@ -143,3 +144,62 @@ def test_ctrl_c_twice_leaves_the_command_and_the_task_ends_whole(
         assert isinstance(job.error, TaskStopped), job.error
         assert notes == [], "the task was stopped and left a note behind"
     assert Repository(corpus).is_clean()
+
+
+def test_watching_with_no_task_follows_the_one_running(
+    corpus: Path,
+    service_in_this_process: InProcessServices,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Trial 15.5 (#717): the sheet runs `service watch` alone, after a
+    command stopped watching, and it was refused for its missing argument.
+    The task is released once the command has chosen it and begun to say
+    so, so it is unfinished when the command asks which tasks are."""
+    import kennis.cli.commands.service as service_command
+
+    release = threading.Event()
+    jobs = service_in_this_process.app(corpus).state.jobs
+    job = jobs.start("index", lambda events: release.wait(WAIT))
+    said = service_command.say_waiting
+
+    announced: list[Notice] = []
+
+    def saying_then_releasing(notice: Notice) -> None:
+        announced.append(notice)
+        said(notice)
+        release.set()
+
+    monkeypatch.setattr(service_command, "say_waiting", saying_then_releasing)
+    try:
+        result = CliRunner().invoke(main, ["service", "watch"])
+    finally:
+        release.set()
+
+    assert result.exit_code == 0, result.output
+    assert announced == [Started(job=job.id)]
+    assert "Finished" in result.output
+    assert "index" in result.output.lower()
+
+
+def test_watching_with_no_task_when_none_runs_says_so(corpus: Path):
+    result = CliRunner().invoke(main, ["service", "watch"])
+
+    assert result.exit_code == 1, result.output
+    assert "no task" in result.output
+    assert "Missing argument" not in result.output
+
+
+def test_status_and_stop_with_no_service_read_as_sentences(corpus: Path):
+    """Trial 15 (#726): both printed "Stopped no kennis service is running
+    for this corpus", the verb run into the sentence."""
+    status = CliRunner().invoke(main, ["service", "status"])
+    stopped = CliRunner().invoke(main, ["service", "stop"])
+
+    assert status.exit_code == 0, status.output
+    assert stopped.exit_code == 0, stopped.output
+    assert status.output.strip() == (
+        "Stopped: no kennis service is running for this corpus"
+    )
+    assert stopped.output.strip() == (
+        "Stopped nothing: no kennis service is running for this corpus"
+    )

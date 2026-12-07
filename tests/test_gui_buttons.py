@@ -21,9 +21,7 @@ import pytest
 TEMPLATES = Path(__file__).parent.parent / "src/kennis/gui/templates"
 
 # Kinds of control with their own drawing, which the rule leaves alone.
-STRUCTURAL = frozenset(
-    {"item", "segment", "action", "tip-button", "bookmark-tab", "entry"}
-)
+STRUCTURAL = frozenset({"item", "segment", "action", "tip-button", "entry"})
 
 
 @dataclass(frozen=True)
@@ -113,6 +111,8 @@ EXPECTED_PRIMARY: dict[str, list[str]] = {
     ],
     "setup-settings.html": ["{{ save_label }}"],
     "chooser.html": ["{{ choose_folder }}"],
+    # Loading a document's figures, the one thing its notice offers (#734).
+    "document.html": ["{{ blocked_action }}"],
     "forms/add.html": ["{{ add_action }}"],
     "forms/clear-history.html": ["{{ clear_history_action }}"],
     "forms/delete-project.html": ["{{ delete_project_action }}"],
@@ -121,6 +121,7 @@ EXPECTED_PRIMARY: dict[str, list[str]] = {
     "forms/new-project.html": ["{{ new_project_action }}"],
     "forms/pack.html": ["{{ pack_action }}"],
     "forms/project-packs.html": ["{{ project_packs_action }}"],
+    "forms/move-document.html": ["{{ move_action }}"],
     "forms/remember.html": ["{{ action }}"],
     "forms/remove-document.html": ["{{ remove_document_action }}"],
     "forms/remove-version.html": ["{{ remove_version_action }}"],

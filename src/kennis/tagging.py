@@ -58,6 +58,7 @@ from kennis.engine.annotations import (
     rehinted,
     removed,
     revised,
+    same_selection,
     selector_of,
     with_tags,
     without_tags,
@@ -95,6 +96,8 @@ class TagChange:
     link: str
     changed: tuple[str, ...]
     unchanged: tuple[str, ...]
+    # Whether the annotation's comment is not what it was (#739 E).
+    commented: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,10 +197,15 @@ def change_tags(
     names: Sequence[str],
     *,
     remove: bool,
+    comment: str | None = None,
 ) -> Tagged:
-    """Tag, or untag, every request with every name, or refuse the batch."""
+    """Tag, or untag, every request with every name, or refuse the batch.
+
+    `comment`, when tagging, is given to each request's annotation: None
+    leaves a comment as it is, and an empty string clears it.
+    """
     with WRITING_TAGS:
-        return _changed_tags(context, requests, names, remove=remove)
+        return _changed_tags(context, requests, names, remove=remove, comment=comment)
 
 
 def _changed_tags(
@@ -206,6 +214,7 @@ def _changed_tags(
     names: Sequence[str],
     *,
     remove: bool,
+    comment: str | None,
 ) -> Tagged:
     folded = tuple(dict.fromkeys(tag_name(name) for name in names))
     if not folded:
@@ -229,10 +238,13 @@ def _changed_tags(
     changes: list[TagChange] = []
     for position, (request, one) in enumerate(zip(requests, named, strict=True)):
         store = held[one.store]
+        was = _comment_at(store, one)
         if remove:
             store, changed = without_tags(store, _untagged_by(store, one), folded)
         else:
-            store, changed = with_tags(store, one.document, one.selector, folded)
+            store, changed = with_tags(
+                store, one.document, one.selector, folded, comment=comment
+            )
         held[one.store] = store
         changes.append(
             TagChange(
@@ -242,6 +254,7 @@ def _changed_tags(
                 link=one.link,
                 changed=changed,
                 unchanged=tuple(name for name in folded if name not in changed),
+                commented=_comment_at(store, one) != was,
             )
         )
 
@@ -255,6 +268,34 @@ def _changed_tags(
             counts=_counts(changes, named, path, remove=remove),
         )
     return Tagged(changes=changes, refused=[])
+
+
+def _comment_at(store: AnnotationStore, named: _Named) -> str | None:
+    """The comment of the annotation on `named`'s selection, if there is one."""
+    found = _annotation_at(store, named)
+    return None if found is None else found.comment
+
+
+def _annotation_at(store: AnnotationStore, named: _Named) -> Annotation | None:
+    return next(
+        (
+            annotation
+            for annotation in store.annotations
+            if annotation.document == named.document
+            and same_selection(annotation.selector, named.selector)
+        ),
+        None,
+    )
+
+
+def annotation_on(context: Context, request: CiteRequest) -> Annotation | None:
+    """The annotation already on the passage or document `request` names,
+    found as tagging it would find it, or None; for a dialog to show what
+    a tag would be added to (#739 E)."""
+    with WRITING_TAGS:
+        held: dict[Path, AnnotationStore] = {}
+        named = _named(context, request, held, remove=False)
+        return _annotation_at(_held(named.store, held), named)
 
 
 def _write_store(
@@ -323,15 +364,18 @@ def shown_body(context: Context, shown: Shown) -> ShownBody:
             # an unreadable header costs its metadata, not its text.
             body = text
         return ShownBody(shown.document, body)
-    from kennis.engine.corpus.collection import Collection
+    from kennis.engine.corpus.collection import resolve_in
+    from kennis.holdings import held_contents
 
     if shown.collection is None:
         raise DocumentNotFound(
             f"'{shown.document}' names no collection",
             resolution="kennis corpus list",
         )
-    document = Collection(root=context.corpus_root, name=shown.collection).resolve(
-        shown.document
+    document = resolve_in(
+        held_contents(context.corpus_root, shown.collection),
+        shown.document,
+        collection=shown.collection,
     )
     return ShownBody(document.id, document.body)
 
@@ -558,14 +602,13 @@ def _corpus_store(context: Context) -> Path:
 
 def corpus_chunks(context: Context) -> list[Chunk]:
     """The chunks of every corpus collection with an index here."""
-    from kennis.engine.corpus.layout import index_root
     from kennis.engine.corpus.schema import COLLECTION_NAMES
-    from kennis.engine.rag.index import load_chunks
+    from kennis.held_indexes import corpus_index
 
     chunks: list[Chunk] = []
     for name in COLLECTION_NAMES:
         try:
-            chunks.extend(load_chunks(index_root(context.corpus_root), name))
+            chunks.extend(corpus_index(context, name).chunks)
         except KennisError:
             continue
     return chunks
@@ -1021,9 +1064,8 @@ class _CorpusTargets:
     def target(self, annotation: Annotation) -> tuple[TaggedTarget, tuple[Chunk, ...]]:
         """The annotation's target, and its document's chunks in the index
         (none when no index holds it)."""
-        from kennis.engine.corpus.layout import index_root
-        from kennis.engine.rag.index import load_chunks
         from kennis.finding import resolve_document
+        from kennis.held_indexes import corpus_index
 
         try:
             where, document = resolve_document(self._context, annotation.document, None)
@@ -1033,7 +1075,8 @@ class _CorpusTargets:
             try:
                 self._indexes[where.name] = _Placing.of(
                     self._store,
-                    load_chunks(index_root(self._context.corpus_root), where.name),
+                    # Through the held index (#748), not read again here.
+                    corpus_index(self._context, where.name).chunks,
                 )
             except KennisError:
                 self._indexes[where.name] = None

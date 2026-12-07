@@ -76,9 +76,11 @@ was finished first and was kept`.
 
 To leave a task running and get the terminal back, press Ctrl-Z, which
 suspends the command and not the task; `kennis service watch <task>`
-follows the task again, from any terminal. Pressing Ctrl-C a second time
-while a cancel is on its way stops the watching too. Windows has no Ctrl-Z;
-there, open another terminal. The line under a task's progress bar says
+follows the task again, from any terminal, and `kennis service watch` alone
+follows the one task queued or running. Pressing Ctrl-C a second time
+while a cancel is on its way stops the watching, and the cancel stands: the
+task still stops at its next checkpoint. Windows has no Ctrl-Z; there,
+open another terminal. The line under a task's progress bar says
 which keys do what, with the task's id.
 
 ## A write is all or nothing

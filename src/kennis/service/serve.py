@@ -36,6 +36,7 @@ from kennis.engine.errors import SettingsError
 from kennis.engine.settings import load_settings
 from kennis.engine.staging import recover
 from kennis.gui.app import new_token
+from kennis.held_indexes import read_ahead
 from kennis.logs import start_logging_as_configured
 from kennis.protocol.record import (
     ServiceRecord,
@@ -172,6 +173,8 @@ def _serve(corpus_root: Path) -> int:
         _LOG.info("the service for %s listens on port %d", corpus_root, port)
         _stop_on_terminate(stopping, busy)
         idle.start()
+        # performance's indexes, read once the service answers (#9).
+        read_ahead(corpus_root, settings)
         while not stopping.wait(_WAKE_SECONDS):
             if not thread.is_alive():
                 _LOG.error("the service's server stopped by itself")

@@ -11,36 +11,31 @@
    contents. Every entry is a link or a form, so each works without a
    script; `menu.js` adds right-click and Escape. #}
 {% macro mark(shown) %}{% if shown %}<span class="doc-state role-{{ shown.role }}" title="{{ shown.sentence }}">{{ shown.letter }}</span>{% endif %}{% endmacro %}
+{% from "menu.html" import menu as shared_menu %}
 {% macro menu(name, document_id, add_here, branch=none) %}
-<details class="menu">
-<summary class="menu-button" aria-label="{{ menu_for(name) }}">{{ icon("ellipsis") }}</summary>
-<div class="menu-items">
-{% if document_id %}<a class="item" href="/document/{{ tree.collection }}/{{ document_id }}">{{ icon("arrow-up-right") }}{{ menu_open }}</a>{% endif %}
+{% call shared_menu(menu_for(name), name) %}
+{% if document_id %}<a class="item" role="menuitem" href="/document/{{ tree.collection }}/{{ document_id }}">{{ icon("arrow-up-right") }}{{ menu_open }}</a>{% endif %}
 {% if document_id %}<form class="copy" action="/copy" method="post">
 <input type="hidden" name="collection" value="{{ tree.collection }}">
 <input type="hidden" name="document" value="{{ document_id }}">
-<button type="submit" class="item">{{ icon("copy") }}{{ menu_copy }}</button>
+<button type="submit" class="item" role="menuitem">{{ icon("copy") }}{{ menu_copy }}</button>
 </form>{% endif %}
-{% if document_id and tree.movable %}<form class="move" action="/move" method="post" hx-post="/move" hx-target="closest .branch" hx-swap="innerHTML">
+{% if document_id and tree.movable %}{% set moving = "/move?collection=" ~ (tree.collection | urlencode) ~ "&document=" ~ (document_id | urlencode) %}<a class="item move" role="menuitem" href="{{ moving }}" hx-get="{{ moving }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("folder") }}{{ menu_move }}</a>{% endif %}
+<a class="item" role="menuitem" href="{{ add_here }}" hx-get="{{ add_here }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("file-plus") }}{{ menu_add_here }}</a>
+{# Indexing acts on the whole collection, so a document's menu does not
+   offer it (#739); a group's and the collection's do. #}
+{% if not document_id %}<form class="index" action="/index" method="post" hx-post="/index" hx-target="#job" hx-swap="innerHTML">
 <input type="hidden" name="collection" value="{{ tree.collection }}">
-<input type="hidden" name="document" value="{{ document_id }}">
-<input type="text" name="group" list="groups-{{ tree.collection }}" aria-label="{{ move_group_label }}" placeholder="{{ move_group_empty }}">
-<button type="submit" class="item">{{ icon("folder") }}{{ menu_move }}</button>
+<button type="submit" class="item" role="menuitem">{{ icon("database") }}{{ menu_index }}</button>
 </form>{% endif %}
-<a class="item" href="{{ add_here }}" hx-get="{{ add_here }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("file-plus") }}{{ menu_add_here }}</a>
-<form class="index" action="/index" method="post" hx-post="/index" hx-target="#job" hx-swap="innerHTML">
-<input type="hidden" name="collection" value="{{ tree.collection }}">
-<button type="submit" class="item">{{ icon("database") }}{{ menu_index }}</button>
-</form>
 {% if branch and branch.version and not branch.current %}<form class="make-current" action="/docs/current" method="post" hx-post="/docs/current" hx-target="closest .branch" hx-swap="innerHTML">
 <input type="hidden" name="project" value="{{ branch.project }}">
 <input type="hidden" name="version" value="{{ branch.version }}">
-<button type="submit" class="item">{{ icon("circle-check") }}{{ make_current }}</button>
+<button type="submit" class="item" role="menuitem">{{ icon("circle-check") }}{{ make_current }}</button>
 </form>{% endif %}
-{% if branch and branch.version %}{% set removal = "/docs/remove-version?project=" ~ (branch.project | urlencode) ~ "&version=" ~ (branch.version | urlencode) %}<a class="item remove-version" href="{{ removal }}" hx-get="{{ removal }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ menu_remove_version }}</a>{% endif %}
-{% if document_id %}{% set removal = "/document/remove?collection=" ~ (tree.collection | urlencode) ~ "&document=" ~ (document_id | urlencode) %}<a class="item remove-document" href="{{ removal }}" hx-get="{{ removal }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ menu_remove }}</a>{% endif %}
-</div>
-</details>
+{% if branch and branch.version %}{% set removal = "/docs/remove-version?project=" ~ (branch.project | urlencode) ~ "&version=" ~ (branch.version | urlencode) %}<a class="item remove-version" role="menuitem" href="{{ removal }}" hx-get="{{ removal }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ menu_remove_version }}</a>{% endif %}
+{% if document_id %}{% set removal = "/document/remove?collection=" ~ (tree.collection | urlencode) ~ "&document=" ~ (document_id | urlencode) %}<a class="item remove-document" role="menuitem" href="{{ removal }}" hx-get="{{ removal }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ menu_remove }}</a>{% endif %}
+{% endcall %}
 {% endmacro %}
 {# A group, drawn by its last part and named by its whole path, with its
    own documents first and the groups inside it after, each drawn by this
@@ -70,7 +65,6 @@
 {% if problem %}<p class="pane-note role-error">{{ problem }}</p>{% endif %}
 {% for note in notes %}<p class="pane-note role-muted">{{ note }}</p>{% endfor %}
 {% if tree.attention %}<label class="attention-filter"><input type="checkbox" class="attention-only"> {{ attention_only }}</label>{% endif %}
-{% if tree.movable %}<datalist id="groups-{{ tree.collection }}">{% for name in tree.groups %}<option value="{{ name }}">{% endfor %}</datalist>{% endif %}
 <ul class="tree">
 {% for shown in tree.top.entries %}{{ entry(shown, tree.top.add_here) }}{% endfor %}
 {% for branch in tree.branches %}{{ folder(branch) }}{% endfor %}

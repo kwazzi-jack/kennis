@@ -40,7 +40,13 @@ class OffSite(httpx.RequestError):
 
     An `httpx.HTTPError`, so every caller that already treats a failed
     request as "this page is unavailable" treats this one the same way.
+    `target` is the address that would have been asked, so a start page
+    that moved can say where to (#721).
     """
+
+    def __init__(self, message: str, *, target: str) -> None:
+        super().__init__(message)
+        self.target = target
 
 
 def origin_of(url: str) -> str:
@@ -65,9 +71,9 @@ def get_within(
     target = url
     for _ in range(_MAX_REDIRECTS + 1):
         if urlsplit(target).scheme not in ("http", "https"):
-            raise OffSite(f"'{target}' is not an http address")
+            raise OffSite(f"'{target}' is not an http address", target=target)
         if origin_of(target) != origin.lower():
-            raise OffSite(f"'{target}' is not on {origin}")
+            raise OffSite(f"'{target}' is not on {origin}", target=target)
         with client.stream(
             "GET",
             target,

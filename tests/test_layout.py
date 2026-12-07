@@ -169,3 +169,40 @@ def test_the_default_corpus_root_is_machine_global():
     corpus is not per-project."""
     assert default_corpus_root().name == "kennis"
     assert default_corpus_root().is_absolute()
+
+
+def test_a_name_differing_only_in_case_is_taken():
+    """Trial 4.3 and 4.4 (#719): `add -n maths.md` titled its note `maths`
+    and `remember --from maths.md` titled its own `Maths`, and the corpus
+    held `maths.md` beside `Maths.md` - one file on macOS and Windows."""
+    assert unique_filename("Maths.md", {"maths.md"}) == "Maths (2).md"
+    assert unique_filename("Maths.md", {"maths.md", "MATHS (2).md"}) == "Maths (3).md"
+
+
+def test_the_wrapped_name_is_taken_in_any_case():
+    assert unique_filename("Content.md", set()) == "Content (2).md"
+
+
+def test_an_add_and_a_remember_of_one_file_do_not_collide_by_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from click.testing import CliRunner
+
+    from kennis.cli.__main__ import main
+
+    monkeypatch.setenv("KENNIS_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("KENNIS_LOG_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("KENNIS_CORPUS_ROOT", str(tmp_path / "corpus"))
+    monkeypatch.setenv("KENNIS_EMBEDDING_BACKEND", "none")
+    source = tmp_path / "maths.md"
+    source.write_text("# Maths\n\n$V_{pq} = g_p g_q^* V_{pq}$\n", encoding="utf-8")
+    run = CliRunner()
+    assert run.invoke(main, ["corpus", "init"]).exit_code == 0
+
+    assert run.invoke(main, ["corpus", "add", "-n", str(source)]).exit_code == 0
+    remembered = run.invoke(main, ["remember", "--from", str(source), "--no-index"])
+    assert remembered.exit_code == 0, remembered.output
+
+    names = [path.name for path in (tmp_path / "corpus" / "notes").glob("*.md")]
+    assert len(names) == 2, names
+    assert len({name.casefold() for name in names}) == 2, names

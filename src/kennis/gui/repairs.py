@@ -47,7 +47,9 @@ from kennis.engine.refusals import (
     SamePage,
     SamePaper,
     ShippedTwice,
+    SiteUnreached,
     SymlinkSkipped,
+    UnknownPaper,
     UnsupportedFormat,
 )
 from kennis.gui.configuration import setting_address
@@ -142,6 +144,8 @@ def ways_out_for(refusal: Refusal) -> tuple[WayOut, ...]:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             return ()
 
@@ -228,6 +232,8 @@ def repairs_for(refusal: Refusal) -> tuple[Repair, ...]:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             return ()
 

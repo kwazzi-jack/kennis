@@ -383,11 +383,27 @@ def test_a_scope_with_no_index_reports_the_command_that_builds_one(
     in, not a replaced page - and it names the command, as every other
     front end does."""
     admitted(client)
+    source = corpus / "sources" / "unindexed.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("# Unindexed\n\nNot yet indexed.\n", encoding="utf-8")
+    assert CliRunner().invoke(main, ["corpus", "add", "-n", str(source)]).exit_code == 0
+
+    found = client.get("/hits", params={"q": "anything", "scope": "notes"})
+
+    assert found.status_code == 200
+    assert "kennis corpus index" in found.text
+
+
+def test_an_empty_scope_named_says_it_is_empty(corpus: Path, client: TestClient):
+    """Empty is not unindexed: `corpus index` answers only that there is
+    nothing to index (trial 6.9, #726)."""
+    admitted(client)
 
     found = client.get("/hits", params={"q": "anything", "scope": "literature"})
 
     assert found.status_code == 200
-    assert "kennis corpus index" in found.text
+    assert "holds no documents" in found.text
+    assert "kennis corpus index" not in found.text
 
 
 def test_a_mistyped_scope_is_named_rather_than_answered_emptily(

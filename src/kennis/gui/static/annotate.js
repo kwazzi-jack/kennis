@@ -19,7 +19,13 @@
 // for a page with no script. Nothing here composes a sentence.
 (function () {
   var MOST_BEFORE = 64;
-  var button = document.querySelector(".annotate-selection");
+  // The bar over a selection (#739, B1): Annotate, and Copy where the
+  // clipboard can be reached.
+  var bar = document.querySelector(".selection-bar");
+  var button = bar && bar.querySelector(".annotate-selection");
+  var copier = bar && bar.querySelector(".copy-selection");
+  var GAP = 6;
+  var MARGIN = 8;
   var saved = null;
 
   function article() {
@@ -44,7 +50,7 @@
   function isDocumentText(node) {
     var parent = node.parentElement;
     if (!parent) { return false; }
-    if (parent.closest(".tag-run-head, .figure-placeholder, script")) { return false; }
+    if (parent.closest(".tag-run-head, .figure-placeholder, .figure-failed, script")) { return false; }
     if (parent.closest(".katex")) { return Boolean(parent.closest("annotation")); }
     return true;
   }
@@ -92,13 +98,13 @@
   }
 
   function hide() {
-    if (button) { button.hidden = true; }
+    if (bar) { bar.hidden = true; }
     saved = null;
   }
 
   function offer() {
     var selection = window.getSelection();
-    if (!button || !selection || selection.isCollapsed || !selection.rangeCount) {
+    if (!bar || !selection || selection.isCollapsed || !selection.rangeCount) {
       hide();
       return;
     }
@@ -107,13 +113,24 @@
     var last = blockOf(range.endContainer);
     if (!first || !last || !range.toString().trim()) { hide(); return; }
     var rectangles = range.getClientRects();
-    var corner = rectangles[rectangles.length - 1];
-    if (!corner) { hide(); return; }
+    var first = rectangles[0];
+    var last = rectangles[rectangles.length - 1];
+    if (!first || !last) { hide(); return; }
     saved = range.cloneRange();
-    button.hidden = false;
-    var width = button.offsetWidth;
-    button.style.left = Math.max(8, Math.min(corner.right - width, window.innerWidth - width - 8)) + "px";
-    button.style.top = Math.min(corner.bottom + 6, window.innerHeight - button.offsetHeight - 8) + "px";
+    if (copier) { copier.hidden = !navigator.clipboard; }
+    bar.hidden = false;
+    // Above the selection's first line, so the line under it stays
+    // readable; under its last line only when there is no room above.
+    var width = bar.offsetWidth;
+    var height = bar.offsetHeight;
+    var top = first.top - height - GAP;
+    bar.dataset.placed = "above";
+    if (top < MARGIN) {
+      top = Math.min(last.bottom + GAP, window.innerHeight - height - MARGIN);
+      bar.dataset.placed = "below";
+    }
+    bar.style.left = Math.max(MARGIN, Math.min(first.left, window.innerWidth - width - MARGIN)) + "px";
+    bar.style.top = top + "px";
   }
 
   var pending = null;
@@ -124,9 +141,23 @@
   var reading = document.querySelector(".reading");
   if (reading) { reading.addEventListener("scroll", function () { if (saved) { offer(); } }); }
 
+  // Pressing a button must not take the selection away first.
+  if (bar) { bar.addEventListener("mousedown", function (event) { event.preventDefault(); }); }
+
+  if (copier) {
+    copier.addEventListener("click", function () {
+      if (!saved || !navigator.clipboard) { return; }
+      var label = copier.querySelector("span");
+      var was = label ? label.textContent : "";
+      navigator.clipboard.writeText(textOf(widenedOverMaths(saved))).then(function () {
+        if (!label) { return; }
+        label.textContent = copier.dataset.copied;
+        setTimeout(function () { label.textContent = was; }, 1500);
+      });
+    });
+  }
+
   if (button) {
-    // Pressing the button must not take the selection away first.
-    button.addEventListener("mousedown", function (event) { event.preventDefault(); });
     button.addEventListener("click", function () {
       var text = article();
       if (!saved || !text || !window.htmx) { return; }

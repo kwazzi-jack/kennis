@@ -1,3 +1,3 @@
 $ search {"collections": ["literature"], "query": "calibration"}
 --- error True
-Error calling tool 'search': the 'literature' collection has no index yet
+Error calling tool 'search': the literature collection holds no documents, so there is nothing in it to search

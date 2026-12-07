@@ -1,0 +1,15 @@
+{# Refiling one document into a group, opened from its menu in the tree
+   (#739). The answer is the collection's branch of the pane redrawn, so
+   the document is seen where it now is; without a script the form posts
+   and returns to the collection. #}
+<p>{{ moving }}</p>
+<form class="move" action="/move" method="post" hx-post="/move" hx-target="#pane-branch-{{ collection }}" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" data-closes-dialog>
+  <input type="hidden" name="collection" value="{{ collection }}">
+  <input type="hidden" name="document" value="{{ document_id }}">
+  <label class="labelled"><span class="name">{{ move_group_label }}</span><input type="text" name="group" list="move-groups" placeholder="{{ move_group_empty }}" autofocus></label>
+  <datalist id="move-groups">{% for name in groups %}<option value="{{ name }}">{% endfor %}</datalist>
+  <div class="form-foot">
+    <a class="button" href="/collection/{{ collection }}" data-close>{{ cancel_label }}</a>
+    <button type="submit" class="primary">{{ icon("folder") }}{{ move_action }}</button>
+  </div>
+</form>

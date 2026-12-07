@@ -97,6 +97,7 @@ BINARY_FORMATS: Final[frozenset[SourceFormat]] = frozenset(_BINARY_SUFFIXES.valu
 # leading U+FEFF rather than failing. The character then survives into the
 # document's first line, and from there into its title and its filename.
 _TEXT_ENCODINGS: Final = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
+_BINARY_PROBE_BYTES: Final = 8000
 
 # Fenced-block languages worth labelling, so a code note's fence carries the
 # highlighting hint a reader - or a model - expects.
@@ -200,6 +201,15 @@ def read_text_file(path: Path) -> str:
         data = path.read_bytes()
     except OSError as error:
         raise SourceUnreadable(f"could not read '{path}': {error}") from error
+    # The ladder ends in latin-1, which decodes any bytes at all, so without
+    # this an image named as a note became a fenced block of its bytes
+    # (#716). No encoding the ladder reads writes a NUL byte and every image
+    # header holds one; git asks the same question of the same 8000 bytes.
+    if b"\x00" in data[:_BINARY_PROBE_BYTES]:
+        raise SourceUnreadable(
+            f"'{path.name}' is not text, so it cannot be kept as written; kennis "
+            "converts PDF, DOCX, PPTX and XLSX files and reads text ones"
+        )
     for encoding in _TEXT_ENCODINGS:
         try:
             text = data.decode(encoding)

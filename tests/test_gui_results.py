@@ -286,7 +286,8 @@ def test_the_head_of_the_card_holds_the_measures_the_title_and_the_section(
         for child in head.find_all(recursive=False)
         if not child.has_attr("hidden")
     ]
-    assert names == ["heading", "passage-section", "measures"]
+    # The actions first, floated right, so the title wraps beside them (#739).
+    assert names == ["hit-actions", "heading", "passage-section", "measures"]
     # An untagged passage's tags are drawn hidden, so a tag added from the
     # card has an element to redraw (#49).
     (tags,) = head.select(".hit-tags")
@@ -327,12 +328,11 @@ def test_a_measure_is_an_icon_a_word_and_a_bar(corpus: Path, client: TestClient)
 
 
 def test_the_document_is_opened_by_a_named_icon(corpus: Path, client: TestClient):
-    """From the bookmark tab on the card's edge (#627), an entry with an
-    icon and its words."""
+    """From the card's menu (#739), an entry with an icon and its words."""
     document_id = a_note(corpus, "calibration", "Calibration solves for antenna gains.")
 
     item = BeautifulSoup(items_of(hits_of(client, "antenna"))[0], "html.parser")
-    opener = item.select_one(".bookmark-items a.item")
+    opener = item.select_one(".hit-head details.menu a.item")
 
     assert opener is not None, item
     assert opener.get_text(strip=True) == words.OPEN_AT_PASSAGE
@@ -524,7 +524,7 @@ def test_a_passage_that_fits_has_nothing_to_open(corpus: Path, client: TestClien
     item = items_of(hits_of(client, "antenna"))[0]
     passage = passage_in(item)
 
-    assert "<details" not in item
+    assert BeautifulSoup(item, "html.parser").select("details:not(.menu)") == []
     assert "clamped" not in (passage.get("class") or [])
 
 
@@ -548,7 +548,13 @@ def test_a_hit_has_one_way_to_its_document_and_a_chevron_to_open_it(
     summary = passage.find("summary")
     assert isinstance(summary, Tag)
 
-    assert {" ".join(link.get("class") or []) for link in links} == {"title", "item"}
+    # The title, the head's Open beside it (#739, C2: Brian chose the
+    # frequent actions shown), and the menu's entry.
+    assert sorted(" ".join(link.get("class") or []) for link in links) == [
+        "ghost",
+        "item",
+        "title",
+    ]
     assert passage.find("a") is None or not any(
         f"/document/notes/{document_id}" in str(link.get("href"))
         for link in passage.find_all("a")

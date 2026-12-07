@@ -43,7 +43,9 @@ from kennis.engine.refusals import (
     SamePage,
     SamePaper,
     ShippedTwice,
+    SiteUnreached,
     SymlinkSkipped,
+    UnknownPaper,
     UnsupportedFormat,
 )
 from kennis.engine.shell import quoted_for_this_shell
@@ -99,6 +101,7 @@ def describe_refusal(refusal: Refusal) -> str:
             value=value,
             asked_unpaywall=asked,
             accepted_manuscript=accepted,
+            unpaywall_unanswered=unanswered,
         ):
             # Deliberately not the wording of `NoIdentity`. That one
             # means kennis does not know *what* the paper is and notes is
@@ -106,7 +109,21 @@ def describe_refusal(refusal: Refusal) -> str:
             # identified perfectly well and its text is elsewhere.
             # Offering notes here would file a known paper in the wrong
             # collection.
-            return _no_publisher_text(kind, value, asked=asked, accepted=accepted)
+            return _no_publisher_text(
+                kind,
+                value,
+                asked=asked,
+                accepted=accepted,
+                unanswered=unanswered,
+            )
+        case NoArxivText(
+            named=named, arxiv_id=arxiv_id, declined=declined, unreached=True
+        ):
+            return (
+                f"{_arxiv_unreached(named, declined)}; add it again once the "
+                f"network is back, or supply the document with -l and "
+                f"--identifier '{arxiv_id}'"
+            )
         case NoArxivText(named=named, arxiv_id=arxiv_id, declined=declined):
             said = f" ({declined})" if declined else ""
             return (
@@ -158,6 +175,19 @@ def describe_refusal(refusal: Refusal) -> str:
             )
         case NotPortable(path=path, problem=problem):
             return describe_unportable(path, problem)
+        case SiteUnreached(
+            address=address, moved_to=moved_to, status=status, problem=problem
+        ):
+            if moved_to is not None:
+                return (
+                    f"'{address}' moves to '{moved_to}', on another site, which "
+                    "a crawl does not follow"
+                )
+            if status is not None:
+                return f"'{address}' answered {status}, so there was nothing to crawl"
+            return f"'{address}' could not be reached: {problem}"
+        case UnknownPaper(arxiv_id=arxiv_id):
+            return f"arXiv has no paper '{arxiv_id}'; check the identifier"
 
 
 def refusal_fact(refusal: Refusal) -> str:
@@ -183,15 +213,21 @@ def refusal_fact(refusal: Refusal) -> str:
                 f"'{stated}', so it may not be the paper you meant"
             )
         case NoPublisherText(
-            kind=kind, value=value, asked_unpaywall=asked, accepted_manuscript=accepted
+            kind=kind,
+            value=value,
+            asked_unpaywall=asked,
+            accepted_manuscript=accepted,
+            unpaywall_unanswered=unanswered,
         ):
-            said = _no_publisher_fact(kind, value, asked=asked)
+            said = _no_publisher_fact(kind, value, asked=asked, unanswered=unanswered)
             if accepted is not None:
                 said += (
                     f". The authors' accepted manuscript is open at {accepted} "
                     f"and may differ from the published paper"
                 )
             return said
+        case NoArxivText(named=named, declined=declined, unreached=True):
+            return _arxiv_unreached(named, declined)
         case NoArxivText(named=named, declined=declined):
             said = f" ({declined})" if declined else ""
             return f"arXiv has no rendering of '{named}' to fetch{said}"
@@ -213,6 +249,8 @@ def refusal_fact(refusal: Refusal) -> str:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             # Nothing in these to type: the sentence is the fact.
             return describe_refusal(refusal)
@@ -234,6 +272,8 @@ def remedies_for_refusal(refusal: Refusal) -> tuple[str, ...]:
             # the user's behalf, and for an ambiguous page that is
             # choosing which paper this is.
             return (f"kennis corpus add -n {quoted_for_this_shell(named)}",)
+        case SiteUnreached(moved_to=moved_to) if moved_to is not None:
+            return (f"kennis corpus add -d {quoted_for_this_shell(moved_to)}",)
         case (
             Quoted()
             | SameContent()
@@ -253,6 +293,8 @@ def remedies_for_refusal(refusal: Refusal) -> tuple[str, ...]:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             return ()
 
@@ -299,22 +341,40 @@ def paper_page(kind: str, value: str) -> str:
     return _PAPER_PAGES.get(kind, "{}").format(quote(value, safe="/"))
 
 
-def _no_publisher_fact(kind: str, value: str, *, asked: bool) -> str:
+def _arxiv_unreached(named: str, declined: str | None) -> str:
+    said = f" ({declined})" if declined else ""
+    return f"arXiv could not be reached, so '{named}' was not fetched{said}"
+
+
+def _no_publisher_fact(
+    kind: str, value: str, *, asked: bool, unanswered: str | None = None
+) -> str:
     named = "the DOI" if kind == "doi" else "the ADS bibcode"
+    if unanswered is not None:
+        # Not "knows no open copy": nothing was learned either way (#721).
+        return (
+            f"kennis has no copy of {named} '{value}' it can fetch: "
+            f"Unpaywall {unanswered}"
+        )
     return f"kennis has no copy of {named} '{value}' it can fetch" + (
         ": Unpaywall knows no open copy of the published paper" if asked else ""
     )
 
 
 def _no_publisher_text(
-    kind: str, value: str, *, asked: bool, accepted: str | None
+    kind: str,
+    value: str,
+    *,
+    asked: bool,
+    accepted: str | None,
+    unanswered: str | None = None,
 ) -> str:
     """A paper kennis has no copy of, with where to get one and how to add
     it - and, where there is one, the manuscript it would not take unasked.
     """
     page = paper_page(kind, value)
     said = (
-        _no_publisher_fact(kind, value, asked=asked)
+        _no_publisher_fact(kind, value, asked=asked, unanswered=unanswered)
         + f"; download it from {page} and supply the document with -l and "
         f"--identifier '{value}'"
     )
@@ -324,6 +384,8 @@ def _no_publisher_text(
             f"differ from the published paper; if it will do, supply that "
             f"address the same way"
         )
+    elif unanswered is not None:
+        said += ". Or add it again once Unpaywall answers, and kennis will ask it again"
     elif kind == "doi" and not asked:
         said += (
             ". Or set literature.unpaywall_email, and kennis will look for a "

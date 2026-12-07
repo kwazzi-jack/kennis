@@ -141,8 +141,9 @@ Two limits apply, and both can be changed:
 --max-depth 5       # how many links away from the start; following links only
 ```
 
-A site with more pages than `--max-pages` is cut off at that number. Choose
-a narrower address or raise the limit.
+A site with more pages than `--max-pages` is cut off at that number, keeping
+the start page and the pages nearest it. Choose a narrower address or raise
+the limit.
 
 Some pages are never fetched. From a Sphinx site, its generated index and
 search pages. When following links, any address that names a file which is
@@ -340,6 +341,8 @@ the same page in the other versions held, under **Also held**.
 |---|---|
 | far fewer pages than the site has | the address names a folder inside the manual; start from its root |
 | exactly `--max-pages` pages | the site is larger than the limit; raise it or narrow the address |
+| the add is refused because the address moves to another site | a crawl stays on the site it starts from; add the address the refusal names |
+| the add is refused because the address could not be reached | the host does not resolve or did not answer; check the address and the network |
 | "the page has no documentation in it" for every page | the site's theme is one kennis does not recognise yet; please report the address |
 | the add is refused because the address names no version | name one with `--version`, or in the Version field; `unversioned` for documentation that has none |
 | a page from `latest` is out of date | add the site again with `--refresh` |

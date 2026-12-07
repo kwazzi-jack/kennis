@@ -67,7 +67,7 @@ Install a pack, restart the agent, and the description changes. See
 
 | tool | what it does |
 |---|---|
-| `list_corpus` | what the corpus holds, per collection or in summary, with each docs project's versions |
+| `list_corpus` | what the corpus holds, per collection or in summary, with each docs project's versions, the tags in use and the installed packs |
 | `search` | search the collections its `collections` argument names, among them this project's `.context/` bundle, or all of them |
 | `read` | read passages from notes, literature or documentation, several at once |
 | `figure` | look at figures a document links, as images, up to four at once |
@@ -105,15 +105,42 @@ see it. It answers only what the document's own text links as an image:
 
 - an image kept beside the document is answered at once;
 - an image held at a web site, as for a paper read from arXiv's HTML, is
-  fetched only if you have named that site in `figures.trusted_hosts`, since
-  fetching it tells the site which document is being read. The site's
-  `robots.txt` is honoured, so a figure from arxiv.org can take 15 seconds.
-  A fetched figure is kept in kennis's state folder, not in the corpus, and
-  is not fetched twice;
+  fetched only from a site you trust, since fetching it tells the site which
+  document is being read (see below). The site's `robots.txt` is honoured,
+  so a figure from arxiv.org can take 15 seconds. A fetched figure is kept
+  in kennis's state folder, not in the corpus, and is not fetched twice;
 - a figure larger than 3 MB is refused.
 
-When a site is not trusted, the agent is told so and told that naming it is
-your decision. See [Use the window](the-interface.md) for the setting.
+### Figures from a site {#figures-from-sites}
+
+The sites you trust are the setting `figures.trusted_hosts`. When the agent
+asks for a figure from a site not in it, kennis asks **you**, through the
+agent's client, with three answers:
+
+| answer | what kennis does |
+|---|---|
+| Fetch it this time | fetches the figures of this request from that site; saves nothing |
+| Always fetch figures from this site | adds the site to `figures.trusted_hosts`, as `kennis config set` would, then fetches |
+| Do not fetch | fetches nothing, and tells the agent you declined |
+
+The question goes to the client's own window, not to the agent, so the
+agent cannot answer it for you. A client that answers such questions by
+itself, without showing them, would make the choice on your behalf; kennis
+cannot tell such a client apart.
+
+Some clients cannot show a question from a server. The agent is then told
+that kennis could not ask, and you can trust the site yourself, either in the
+window (Settings, the **Documents** tab, under **Reading**; see
+[Use the window](the-interface.md)) or on the command line, naming every site
+to trust:
+
+```
+$ kennis config set figures.trusted_hosts "arxiv.org"
+```
+
+kennis never asks about a figure it could not fetch whatever you answered:
+an address over plain HTTP, and a figure arXiv's own HTML version lacks
+(see [Known issues](../reference/known-issues.md#arxiv-missing-figures)).
 
 `cite` is batched the same way. The agent is told to cite through it rather
 than write a citation or a link itself, so a citation always names a document

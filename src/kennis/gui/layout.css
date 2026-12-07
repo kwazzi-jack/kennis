@@ -502,8 +502,9 @@ details[open] > summary.node > .icon:first-child { transform: rotate(90deg); }
 /* Each row's menu sits at its right-hand end, beside the thing it acts
    on rather than inside it. Shown on hover, on focus and while open, so
    it is reachable from the keyboard and quiet otherwise. */
-.tree li.row, .tree li.group { position: relative; }
-.tree li.row > .node, .tree li.group > details > summary.node { padding-right: 1.7rem; }
+.tree li.row, .tree li.group, .tree li[data-collection] { position: relative; }
+.tree li.row > .node, .tree li.group > details > summary.node,
+.tree li[data-collection] > details > summary.node { padding-right: 1.7rem; }
 details.menu {
   position: absolute;
   top: 0.1rem;
@@ -519,6 +520,7 @@ details.menu {
   opacity: 0;
 }
 .tree li:hover > details.menu > .menu-button,
+.tree li:focus-within > details.menu > .menu-button,
 .menu-button:focus-visible,
 details.menu[open] > .menu-button { opacity: 1; }
 .menu-button:hover { background: var(--raised); }
@@ -571,6 +573,23 @@ a.return-here { white-space: nowrap; }
   cursor: pointer;
 }
 .menu-items .item:hover, .menu-items .item:focus-visible { background: var(--raised); }
+/* An open menu is a popover in the top layer (`menu.js`, #739), placed by
+   its inline `left` and `top`; the browser's own popover margin and inset
+   would centre it. */
+.menu-items[popover] { margin: 0; inset: auto; color: var(--ink); }
+/* What the menu acts on (#739, A1): right-click opens it away from the
+   row's name, so its first line says the name, quiet, over a hairline. */
+.menu-head {
+  margin: 0 0 0.2rem;
+  padding: 0.2rem 0.5rem 0.35rem;
+  border-bottom: 1px solid var(--rule);
+  max-width: 18rem;
+  overflow: hidden;
+  color: var(--role-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .menu-items form.move {
   display: flex;
   flex-direction: column;
@@ -1189,6 +1208,9 @@ mark {
 .notice > div { min-width: 0; }
 /* A way out under the sentence it answers, not inside it. */
 .notice .button { display: flex; width: fit-content; margin-top: 0.45rem; }
+/* Loading a document's figures, or stopping (#734): a form of one button. */
+.notice .figures-choice { margin: 0.45rem 0 0; }
+.notice.quiet .figures-choice { margin: 0 0 0 auto; }
 /* A role on the notice colours its frame and icon, never the prose: the
    terminal's bold for a warning suits one short line, not a paragraph. */
 .notice:has(> .icon) > :not(.icon) { font-weight: 400; color: var(--ink); }
@@ -1526,7 +1548,6 @@ main.document {
    card in every markdown preview (Brian, 2026-10-13). Nothing clips,
    because the chevron hangs off the card's bottom edge. */
 .hit {
-  /* The bookmark tab (#627) hangs from the frame. */
   position: relative;
   background: var(--raised);
   border: 1px solid var(--rule);
@@ -1758,7 +1779,7 @@ img.figure {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0.75rem auto 0.5rem;
+  margin: 0 auto;
   /* Seen only through transparent pixels (#658). */
   background: var(--figure-ground);
   border: 1px solid var(--rule);
@@ -1767,6 +1788,92 @@ img.figure {
 /* The line break a converter writes between an image and its caption:
    after a block it would be an empty line. */
 img.figure + br { display: none; }
+
+/* A figure's frame (#735): the renderer draws every image it asks for in
+   one, and `figures.js` says whether it arrived. While it loads, the
+   image is invisible but keeps its box - lazy loading asks for an image
+   only once its box nears the view - and the ring turns in the frame's
+   middle, so no broken-image icon or alt text is drawn. Failed, the image
+   is gone and the renderer's sentence shows instead. */
+/* Room around every figure object - a frame, and the box of one arXiv
+   lacks - is set here, on the outside, and the image is centred in it
+   (Brian, 2026-12-03). */
+.figure-frame, .figure-absent { margin: 1.5rem 0 0.75rem; }
+.figure-frame { display: block; position: relative; }
+.figure-frame > img { display: block; margin: 0 auto; }
+.figure-frame + br { display: none; }
+.figure-frame[data-figure-state="loading"] {
+  min-height: 6rem;
+  background: var(--figure-ground);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.figure-frame[data-figure-state="loading"] > img { opacity: 0; }
+.figure-frame[data-figure-state="loading"]::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -0.5em 0 0 -0.5em;
+  width: 1em;
+  height: 1em;
+  color: var(--role-muted);
+}
+.figure-frame[data-figure-state="failed"] > img { display: none; }
+
+/* A figure arXiv's HTML has no image for (#738): a box where it would
+   have been, holding an icon of a struck-through picture and, under it,
+   the short phrase and the link to the known issue. In the theme's own
+   colours, unlike a figure's white ground: nothing is drawn here, so
+   there is nothing a dark theme could hide. */
+.figure-absent {
+  display: block;
+  font-family: var(--gutter);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--role-muted);
+}
+.figure-absent + br { display: none; }
+.figure-absent-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: 13rem;
+  min-height: 8.5rem;
+  margin: 0 auto;
+  padding: 1rem;
+  text-align: center;
+  background: var(--raised);
+  border: 2px solid var(--rule);
+  border-radius: 8px;
+}
+/* lucide's image-off as a mask over the text colour, so it follows the
+   theme; `render/` writes the markup and reads no files, so the icon
+   cannot be inlined there. */
+.figure-absent-icon {
+  display: block;
+  width: 2.25rem;
+  height: 2.25rem;
+  background-color: currentColor;
+  mask: url(/static/vendor/icons/image-off.svg) center / contain no-repeat;
+}
+.figure-absent-reason { display: block; }
+
+/* A figure's caption (#738): centred under its figure, as wide as the
+   figure - `figures.js` measures it - and never narrower than 24rem, its
+   lines left-justified as a paper sets them. The renderer marks it, as
+   the paragraph after the figure's or as the text after the figure in
+   its own paragraph. Without the script it is 36rem, centred. */
+.figure-caption {
+  display: block;
+  max-width: min(100%, var(--figure-caption-width, 36rem));
+  margin-left: auto;
+  margin-right: auto;
+  text-align: left;
+}
+span.figure-caption { margin-top: 0.25rem; }
 
 /* Who wrote it and when, under the title; the rest of what the
    frontmatter says is in the inspector. */
@@ -2755,6 +2862,16 @@ a[target="_blank"]:not(.button)::after {
 .welcome > .icon { width: 2rem; height: 2rem; color: var(--role-muted); }
 .welcome h2 { font-family: var(--column); font-size: 1.25rem; margin: 0.6rem 0 0.4rem; }
 .welcome p { margin: 0 0 1rem; line-height: 1.5; }
+/* The home page with no searches yet (#740): the welcome's shape, smaller. */
+.recents-start {
+  max-width: 34rem;
+  margin: 1rem auto 0;
+  text-align: center;
+  font-family: var(--gutter);
+}
+.recents-start > .icon { width: 1.75rem; height: 1.75rem; color: var(--role-muted); }
+.recents-start h2 { font-family: var(--column); font-size: 1.15rem; margin: 0.5rem 0 0.4rem; }
+.recents-start p { margin: 0 0 1rem; line-height: 1.5; color: var(--role-muted); }
 .welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
 .welcome-actions .button { display: inline-flex; align-items: center; gap: 0.4rem; }
 
@@ -2782,11 +2899,13 @@ a[target="_blank"]:not(.button)::after {
 .htmx-request button[type="submit"] {
   cursor: progress;
 }
-/* The one turning ring: beside a waiting submit button, and alone where
-   a preview is being looked up. */
+/* The one turning ring: beside a waiting submit button, alone where
+   a preview is being looked up, and in a figure's frame while its image
+   is on its way (#735). */
 .htmx-request button[type="submit"]::after,
 .add-tab .looking .ring,
-.job-state .ring {
+.job-state .ring,
+.figure-frame[data-figure-state="loading"]::after {
   content: "";
   display: inline-block;
   width: 0.7em;
@@ -2804,6 +2923,7 @@ a[target="_blank"]:not(.button)::after {
   .htmx-request button[type="submit"]::after,
   .add-tab .looking .ring,
   .job-state .ring,
+  .figure-frame[data-figure-state="loading"]::after,
   progress:indeterminate { animation: none; }
   progress:indeterminate { background-position: 50% 0; }
 }
@@ -3125,63 +3245,29 @@ a.button:active { translate: 0 1px; }
 .add-tab .entry-row.wand input { padding-left: 2.2rem; }
 
 /* ---- tags (#625) ---- */
-/* The bookmark tab on a hit card's top edge (#627): a ribbon hanging from
-   the frame, quiet until the card is pointed at, holding what can be done
-   with the passage. The list shows on hover and while anything in it has
-   focus, so a keyboard, a tap and a pointer all reach it without a script;
-   it hangs from the tab's own foot, so the pointer crosses no gap. */
-.bookmark {
-  position: absolute;
-  top: -1px;
-  right: 0.9rem;
-  z-index: 4;
-}
-.bookmark-tab {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  width: 1.6rem;
-  height: 2rem;
-  padding: 0.3rem 0 0;
-  border: 0;
-  background: color-mix(in srgb, var(--collection) 22%, var(--ground));
-  color: var(--collection);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
-  cursor: pointer;
-  opacity: 0.55;
-  transition: opacity 0.12s ease, height 0.12s ease;
-}
-.bookmark-tab .icon { width: 0.85rem; height: 0.85rem; }
-/* A tagged passage's ribbon wears its first tag's colour, in full. */
-.bookmark-tab[data-tagged] {
-  background: var(--tag);
-  color: var(--ground);
-  opacity: 1;
-}
-.hit:hover .bookmark-tab,
-.bookmark:hover .bookmark-tab,
-.bookmark:focus-within .bookmark-tab { opacity: 1; height: 2.25rem; }
-.bookmark-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.bookmark-items {
-  display: none;
-  top: 2.25rem;
-}
-.bookmark:hover > .bookmark-items,
-.bookmark:focus-within > .bookmark-items { display: flex; }
-.bookmark-items .item {
-  font-family: var(--gutter);
+/* What a card offers (#739, C2): Open and Cite as icon buttons at the
+   head's right, then "..." for the one menu. Floated, so the title wraps
+   beside them and never runs under them. */
+.hit-actions {
+  float: right;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  white-space: nowrap;
+  gap: 0.1rem;
+  margin: -0.2rem -0.4rem 0.2rem 0.5rem;
 }
-.bookmark-items .icon { width: 0.9rem; height: 0.9rem; color: var(--role-muted); }
-/* A button drawn as the entries beside it are. */
-.bookmark-items button.item { font-family: var(--gutter); font-size: 0.85rem; }
+.hit-actions details.menu { position: relative; top: auto; right: auto; }
+.hit-actions .menu-button { opacity: 0.7; }
+.hit:hover .hit-actions .menu-button,
+.hit-actions details.menu[open] > .menu-button { opacity: 1; }
+.hit-actions > .ghost { color: var(--role-muted); }
+.hit-actions > .ghost:hover, .hit-actions > .ghost:focus-visible { color: var(--ink); }
+/* Copied: the button wears the success role for a moment (`cite.js`). */
+.hit-actions > .copy-citation[data-done] { color: var(--role-added); }
+.menu-items .item .icon { color: var(--role-muted); }
 /* Copying needs a script and a clipboard; `cite.js` marks the page. */
 html:not(.can-copy) .copy-citation { display: none; }
-/* The head leaves room for the ribbon beside the title. */
-.hit .heading { padding-right: 2.2rem; }
+/* The title wraps beside the floated actions. */
+.hit .heading { overflow-wrap: anywhere; }
 
 /* A hit's tags, under its title. */
 .hit-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; }
@@ -3229,6 +3315,8 @@ html:not(.can-copy) .copy-citation { display: none; }
    and a dot in its colour, a tint behind ink, so the name is read and the
    colour only groups. */
 .tag-chip {
+  /* One line, whatever its name: "to-cite" broke at its hyphen (#646). */
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -3338,23 +3426,49 @@ html:not(.can-copy) .copy-citation { display: none; }
 .tag-head h1 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
 .tag-head .button { gap: 0.4rem; }
 
-/* A tag's targets: passages with their words and link, ready to cite. */
-.tagged-list { list-style: none; margin: 0; padding: 0; }
+/* A tag's targets, each a card as a search hit is (#739 D, #646): the
+   raised surface in a frame of its collection's colour, a head band, and
+   the passage typeset by the one renderer. The actions float right in the
+   head, so a long title wraps beside them and never runs under them. */
+.tagged-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.8rem; }
 .tagged {
-  position: relative;
-  padding: 0.8rem 0;
-  border-bottom: 1px solid var(--rule);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-color: color-mix(in srgb, var(--collection, var(--rule)) 45%, var(--rule));
+  border-radius: 8px;
 }
 .tagged[data-state="detached"], .tagged[data-state="missing"] { opacity: 0.85; }
 .tagged-head {
+  padding: 0.6rem 1rem 0.55rem;
+  border-radius: 7px 7px 0 0;
+  background: color-mix(in srgb, var(--collection, var(--rule)) 9%, var(--ground));
+}
+.tagged:has(.tagged-passage) .tagged-head { border-bottom: 1px solid var(--rule); }
+.tagged:not(:has(.tagged-passage, .tag-trouble)) .tagged-head { border-radius: 7px; }
+.tagged-title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.4rem;
-  margin: 0 0 0.35rem;
+  margin: 0 0 0.3rem;
   font-family: var(--gutter);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
-.tagged-head .icon { color: var(--role-muted); }
+.tagged-title .icon { flex: none; color: var(--role-muted); }
+.tagged-title .title { color: var(--collection, var(--ink)); text-decoration: none; }
+.tagged-actions {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin: -0.2rem -0.4rem 0.2rem 0.5rem;
+}
+.tagged-actions details.menu { position: relative; top: auto; right: auto; }
+.tagged-actions > .ghost, .tagged-actions > form > .ghost { color: var(--role-muted); }
+.tagged-actions > .ghost:hover, .tagged-actions > form > .ghost:hover { color: var(--ink); }
+.tagged-passage { padding: 0.5rem 1rem 0.6rem; max-height: 14rem; overflow: auto; }
+.tagged-passage > :first-child { margin-top: 0; }
+.tagged-passage > :last-child { margin-bottom: 0; }
 /* A `<blockquote>`, so the quotation's own rule draws it; this only sets
    its place and face. */
 .tag-quote { margin: 0 0 0.35rem; font-family: var(--column); color: var(--ink); }
@@ -3364,11 +3478,10 @@ html:not(.can-copy) .copy-citation { display: none; }
   color: var(--role-muted);
   overflow-wrap: anywhere;
 }
-.tag-trouble { display: flex; align-items: center; gap: 0.4rem; margin: 0.35rem 0 0; }
+.tag-trouble { display: flex; align-items: center; gap: 0.4rem; margin: 0; padding: 0.4rem 1rem 0.6rem; }
 
 /* Remove: a plain form, so it works without a script. */
 .untag { display: inline; margin: 0; }
-.tagged .untag { position: absolute; top: 0.6rem; right: 0; }
 
 /* The inspector's section: each tag, what it is on, and Remove. */
 .tags .tag-chips {
@@ -3467,15 +3580,29 @@ html:not(.can-copy) .copy-citation { display: none; }
 }
 /* Beside a selection of the text, placed by `annotate.js` under its last
    line; fixed, so it never takes room in the column. */
-.annotate-selection {
+/* The bar over a selection (#739, B1): opaque and raised, as a menu is,
+   placed by `annotate.js` above the selected lines. */
+.selection-bar {
   position: fixed;
   z-index: 20;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 18%, transparent);
+  display: flex;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
   background: var(--ground);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 18%, transparent);
 }
+.selection-bar .annotate-selection, .selection-bar .copy-selection {
+  border: 0;
+  background: none;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.selection-bar button:hover, .selection-bar button:focus-visible { background: var(--raised); }
 /* The layout of a button holding an icon sets its `display`, which would
    otherwise draw it with no selection to offer it for. */
-.annotate-selection[hidden] { display: none; }
+.selection-bar[hidden], .selection-bar button[hidden] { display: none; }
 .annotations .tag-quote { font-size: 0.95em; }
 .annotation-rows { list-style: none; margin: 0; padding: 0 0.9rem 0.5rem; }
 .annotation-row {
@@ -3490,3 +3617,58 @@ html:not(.can-copy) .copy-citation { display: none; }
   white-space: pre-wrap;
 }
 form.annotation-delete { margin-top: 0.75rem; }
+
+/* The tag picker (#739 E): the tags in use as boxes, each in its colour
+   with its count, in a list kept short enough to stay beside the field. */
+.tag-picker {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+.tag-picker legend {
+  margin-bottom: 0.35rem;
+  font-family: var(--gutter);
+  font-size: 0.8125rem;
+  color: var(--role-muted);
+}
+.tag-picker ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-height: 9rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.1rem;
+  list-style: none;
+}
+.tag-picker li[hidden] { display: none; }
+.tag-picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.55rem 0.1rem 0.4rem;
+  border: 1px solid var(--tag, var(--rule));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tag, transparent) 10%, transparent);
+  font-family: var(--gutter);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tag-picker label:has(input:checked) {
+  background: color-mix(in srgb, var(--tag, transparent) 32%, transparent);
+  box-shadow: inset 0 0 0 1px var(--tag, var(--ink));
+}
+.tag-picker label:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tag-picker .count { color: var(--role-muted); font-variant-numeric: tabular-nums; }
+.tag-check:empty { display: none; }
+.tag-check { margin: 0.25rem 0 0.5rem; font-family: var(--gutter); font-size: 0.875rem; }
+.tag-new-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0 0 0.4rem; }
+.tag-new-colour { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; margin: 0; padding: 0; border: 0; }
+.tag-new-colour legend { margin-bottom: 0.35rem; font-size: 0.8125rem; color: var(--role-muted); }
+/* Typed names are shown folded, as the engine stores them. */
+input.tag-names { text-transform: lowercase; }
+/* A tag the dialog would create: dashed until something carries it. */
+.tag-new { border-style: dashed; }
+.tag-picker-none { margin: 0.25rem 0 0; font-family: var(--gutter); font-size: 0.8125rem; }
+.tag-refused { margin: 0 0 0.35rem; }

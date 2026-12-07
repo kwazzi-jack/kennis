@@ -17,6 +17,7 @@ reintroduce that.
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -24,7 +25,11 @@ from typing import TYPE_CHECKING, Literal
 from kennis.context import Context
 from kennis.engine.corpus.collection import Collection, CollectionContents
 from kennis.engine.corpus.document import DocumentFacts
-from kennis.engine.corpus.layout import index_root, relative_to_corpus
+from kennis.engine.corpus.layout import (
+    index_root,
+    iter_documents,
+    relative_to_corpus,
+)
 from kennis.engine.corpus.schema import COLLECTION_NAMES
 from kennis.engine.docs.versions import (
     ProjectVersions,
@@ -101,8 +106,7 @@ def holdings(context: Context) -> list[Holding]:
         return list(held[1])
     repository = Repository(root)
     counted = [
-        _holding(context, repository, collection, state)
-        for collection in COLLECTION_NAMES
+        _holding(context, repository, collection) for collection in COLLECTION_NAMES
     ]
     with _HELD_GUARD:
         _HELD[root] = (state, counted)
@@ -156,36 +160,74 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 
 @reading
-def contents_of(
-    context: Context, collection: str, *, state: CorpusState | None = None
-) -> CollectionContents:
-    """One collection's documents, walked again only when the corpus changed.
+def contents_of(context: Context, collection: str) -> CollectionContents:
+    """One collection's documents, as `held_contents` keeps them."""
+    return held_contents(context.corpus_root, collection)
+
+
+def held_contents(corpus_root: Path, collection: str) -> CollectionContents:
+    """One collection's documents, read again only when one of them changed.
 
     For a reader, as the window is: `Collection.contents` caches nothing on
     purpose, because a command holding the lock must never read a document
     deleted underneath it, and that is still how every write reads. A page
-    listing a collection - half a millisecond a document - asks this.
-    `state` is `corpus_state`, for a caller that has just read it.
+    showing one document found it by reading every document of its
+    collection, seven times a page (2.0 s on Brian's corpus, #749); this
+    reads each once per change. The caller holds the corpus shared.
+
+    Changed means the signature of the collection's document files - each
+    one's path, inode, modification time and size - which `iter_documents`
+    and a `stat` each give in about a millisecond for 150 documents. kennis
+    writes by replacing a file, a new inode; an edit in place keeping the
+    size within the filesystem's timestamp tick is not seen, as git's own
+    status does not see it.
     """
-    root = context.corpus_root
-    now = state if state is not None else corpus_state(context)
+    directory = Collection(root=corpus_root, name=collection).path
+    signature = _signature_of_documents(directory)
     with _HELD_GUARD:
-        held = _WALKED.get((root, collection))
-    if held is not None and held[0] == now:
+        held = _WALKED.get(directory)
+        if held is not None:
+            _WALKED.move_to_end(directory)
+    if signature is not None and held is not None and held[0] == signature:
         return held[1]
-    walked = Collection(root=root, name=collection).contents()
+    walked = Collection(root=corpus_root, name=collection).contents()
+    if signature is None:
+        return walked
     with _HELD_GUARD:
-        _WALKED[(root, collection)] = (now, walked)
+        _WALKED[directory] = (signature, walked)
+        _WALKED.move_to_end(directory)
+        while len(_WALKED) > _MOST_WALKS_KEPT:
+            _WALKED.popitem(last=False)
     return walked
 
 
-_WALKED: dict[tuple[Path, str], tuple[CorpusState, CollectionContents]] = {}
+type DocumentsSignature = tuple[tuple[str, int, int, int], ...]
 
 
-def _holding(
-    context: Context, repository: Repository, collection: str, state: CorpusState
-) -> Holding:
-    contents = contents_of(context, collection, state=state)
+def _signature_of_documents(directory: Path) -> DocumentsSignature | None:
+    """None when a document went while it was being read: never kept."""
+    stamps: list[tuple[str, int, int, int]] = []
+    try:
+        for location in iter_documents(directory):
+            found = location.md_path.stat()
+            stamps.append(
+                (str(location.md_path), found.st_ino, found.st_mtime_ns, found.st_size)
+            )
+    except OSError:
+        return None
+    return tuple(stamps)
+
+
+# By collection directory. Bounded, because a write's mirror is a new
+# directory each time and is read through here too (`operations.py`).
+_MOST_WALKS_KEPT = 16
+_WALKED: OrderedDict[Path, tuple[DocumentsSignature, CollectionContents]] = (
+    OrderedDict()
+)
+
+
+def _holding(context: Context, repository: Repository, collection: str) -> Holding:
+    contents = contents_of(context, collection)
     return Holding(
         collection=collection,
         documents=len(contents.documents),
@@ -282,6 +324,25 @@ def installed_packs(context: Context) -> tuple[InstalledPack, ...]:
 
 
 @reading
+def installed_pack_count(context: Context) -> int:
+    """How many packs the store holds, without verifying their files: the
+    pane draws this on every page, and verifying hashed 219 MB of one pack's
+    PDFs each time (#749). The packs page and `pack list` verify."""
+    from kennis.engine.pack.store import packs_root, read_state
+
+    root = packs_root(context.corpus_root)
+    if not root.is_dir():
+        return 0
+    return sum(
+        1
+        for child in root.iterdir()
+        if child.is_dir()
+        and not child.name.startswith(".")
+        and read_state(context.corpus_root, child.name) is not None
+    )
+
+
+@reading
 def missing_pack_papers(context: Context) -> tuple[MissingPaper, ...]:
     """Each paper an installed pack declares and the corpus does not hold:
     shown by `corpus status`, `pack status`, `pack list`, the window's pack
@@ -372,6 +433,10 @@ class TreeEntry:
     depth: int
     group: bool
     identifier: str | None
+    # Where the index stands for a document, by `DocumentMarks` as the
+    # window's tree reads it (#725): "" when it has the document as it is
+    # and for a group, or when the index cannot be checked.
+    state: DocumentState = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +466,7 @@ def corpus_tree(context: Context, collection: str | None) -> list[CollectionTree
             (facts.wrapper_dir or facts.md_path).name: facts.identifier
             for facts in found.survey()
         }
+        marks = document_marks(context, name)
         entries: list[TreeEntry] = []
         for path in sorted(root.rglob("*")):
             if path.name.startswith(".") or any(
@@ -415,6 +481,7 @@ def corpus_tree(context: Context, collection: str | None) -> list[CollectionTree
                     depth=depth,
                     group=group,
                     identifier=None if group else identifiers.get(path.name),
+                    state="" if group else marks.state_of(context.corpus_root, path),
                 )
             )
         trees.append(CollectionTree(collection=name, entries=entries))
@@ -470,8 +537,10 @@ __all__ = [
     "docs_versions",
     "document_marks",
     "freshness_of",
+    "held_contents",
     "history_of",
     "holdings",
+    "installed_pack_count",
     "installed_packs",
     "last_change",
     "missing_pack_papers",

@@ -41,6 +41,12 @@
     <label class="visually-hidden" for="add-{{ field.name }}">{{ typed_words }}</label>
     <span class="entry-row">{{ typed }}</span>
   </details>
+  {% elif field.widget == "select" %}
+  <span class="entry-row" id="add-{{ field.name }}-entry"><select id="add-{{ field.name }}" name="{{ field.name }}">
+    <option value="" selected>{{ empty_prefix }} {{ field.empty }}</option>
+    {% if field.choices_heading %}<optgroup label="{{ field.choices_heading }}">{% endif %}{% for choice in field.choices %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}{% if field.choices_heading %}</optgroup>{% endif %}
+    {% if field.more_choices %}<optgroup label="{{ field.more_heading }}">{% for choice in field.more_choices %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}</optgroup>{% endif %}
+  </select></span>
   {% elif field.widget == "flag" %}
   <span class="entry-row flag" id="add-{{ field.name }}-entry"><input id="add-{{ field.name }}" type="checkbox" name="{{ field.name }}" value="on"{% if field.value %} checked{% endif %}>{% if field.empty %}<span class="role-muted">{{ empty_prefix }} {{ field.empty }}</span>{% endif %}</span>
   {% else %}

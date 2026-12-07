@@ -2,8 +2,8 @@
 tab, parts c, s and b).
 
 Each tag wears one of eight measured colours, its name always written; a
-hit card shows the tags on its passage and on its document; a bookmark tab
-on the card's edge holds Open, Tag and Copy citation; a tag's page chooses
+hit card shows the tags on its passage and on its document; its menu
+in the head holds Open, Tag and Copy citation; a tag's page chooses
 its colour.
 """
 
@@ -116,9 +116,9 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def card_for(page: BeautifulSoup, link: str) -> Tag:
-    """The card whose bookmark tab tags `link`."""
+    """The card whose menu tags `link`."""
     for card in page.select("li.hit"):
-        tagging = card.select_one(".bookmark-items a[href^='/tags/add']")
+        tagging = card.select_one(".hit-head details.menu a[href^='/tags/add']")
         if tagging is not None and link.replace("://", "%3A//") in str(tagging["href"]):
             return card
     raise AssertionError(f"no card for {link}")
@@ -151,7 +151,7 @@ def test_a_card_shows_its_passage_s_tags_and_its_document_s(corpus: Path):
     others = [
         chips_of(other)
         for other in page.select("li.hit")
-        if other is not card and other.select_one(".bookmark")
+        if other is not card and other.select_one(".hit-head details.menu")
     ]
     assert others and all(chips == [("to-read", "blue", True)] for chips in others)
 
@@ -209,28 +209,50 @@ def test_a_project_s_card_follows_its_passage_after_an_edit(
 
 
 # ---------------------------------------------------------------------------
-# The bookmark tab
+# What a card offers (#739, C2): Open and Cite shown in its head, and the
+# rest behind "..." in the one menu.
 
 
-def test_the_tab_holds_open_tag_and_copy_passage_in_that_order(corpus: Path):
+def test_the_head_shows_open_and_cite_and_the_menu_holds_the_rest(corpus: Path):
     solving = chunk_holding(corpus, SOLVING)
     page = page_of(opened(), "/?q=gains+solved&scope=literature")
 
     card = card_for(page, link_to(PAPER_ID, solving))
-    tab = card.select_one(".bookmark .bookmark-tab")
-    entries = card.select(".bookmark-items .item")
+    shown = card.select(".hit-head .hit-actions > :is(a, button)")
+    menu = card.select_one(".hit-head .hit-actions details.menu")
+    assert menu is not None
+    entries = menu.select(".menu-items .item")
 
-    assert tab is not None and tab["aria-label"] == words.PASSAGE_ACTIONS
+    assert [control.get("aria-label") for control in shown] == [
+        words.OPEN_AT_PASSAGE,
+        words.COPY_PASSAGE,
+    ]
+    assert all(control.find("svg") is not None for control in shown)
+    assert "copy-citation" in (shown[1].get("class") or [])
     assert [entry.get_text(strip=True) for entry in entries] == [
         words.OPEN_AT_PASSAGE,
         words.TAG_PASSAGE,
         words.COPY_PASSAGE,
     ]
     assert all(entry.find("svg") is not None for entry in entries)
-    assert card.select_one(".hit-head .tag-hit") is None
+    head = menu.select_one(".menu-head")
+    assert head is not None and "measurement equation" in head.get_text()
+    assert card.select_one(".bookmark") is None
 
 
-def test_a_tagged_passage_s_tab_wears_its_first_tag_s_colour(corpus: Path):
+def test_right_click_on_a_card_s_head_opens_its_menu(corpus: Path):
+    """`menu.js` opens the menu of the nearest `data-menu-host`; the head
+    is one, the passage is not, so the browser's own menu stays on the
+    words for copying and looking up."""
+    page = page_of(opened(), "/?q=gains+solved&scope=literature")
+
+    card = page.select("li.hit")[0]
+    head = card.select_one(".hit-head")
+    assert head is not None and head.has_attr("data-menu-host")
+    assert not card.has_attr("data-menu-host")
+
+
+def test_a_tagged_passage_s_card_wears_its_first_tag_s_colour(corpus: Path):
     solving = chunk_holding(corpus, SOLVING)
     run("tag", "calibration", f"id={PAPER_ID}", f"chunk={solving}", "--colour", "pink")
 
@@ -238,8 +260,6 @@ def test_a_tagged_passage_s_tab_wears_its_first_tag_s_colour(corpus: Path):
 
     card = card_for(page, link_to(PAPER_ID, solving))
     assert card["data-tag-colour"] == "pink"
-    tab = card.select_one(".bookmark-tab")
-    assert tab is not None and tab.has_attr("data-tagged")
 
 
 OPENING = (
@@ -283,7 +303,7 @@ def test_the_entry_shows_no_preview_and_opens_no_page(corpus: Path):
 
     assert entry.name == "button" and entry["type"] == "button"
     assert not entry.has_attr("title") and not entry.has_attr("href")
-    assert OPENING not in str(card.select_one(".bookmark"))
+    assert OPENING not in str(card.select_one(".hit-actions"))
     assert client.get(f"/cite?link={link_to(PAPER_ID, solving)}").status_code == 404
 
 

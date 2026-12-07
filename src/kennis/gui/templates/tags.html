@@ -5,6 +5,12 @@
    longer held - each with Remove. Every Remove is a plain form, so the page
    works without a script. #}
 {% block title %}kennis - {% if tag %}{{ tag }}{% else %}{{ tags_heading }}{% endif %}{% endblock %}
+{% from "menu.html" import menu %}
+{% macro untag_fields(item) %}<input type="hidden" name="tag" value="{{ tag }}">
+          <input type="hidden" name="link" value="{{ item.link }}">
+          <input type="hidden" name="annotation" value="{{ item.annotation }}">
+          {% if item.project %}<input type="hidden" name="project" value="{{ item.project }}">{% endif %}
+          <input type="hidden" name="back" value="{{ back }}">{% endmacro %}
 {% block main %}
 {% if tag %}
 <div class="tag-head" {{ tag_paint(colour) }}>
@@ -38,22 +44,37 @@
   </fieldset>
   <button type="submit">{{ icon("circle-check") }}{{ colour_set }}</button>
 </form>
+{# Each entry is a card, drawn as a search hit is (#739 D, #646): its
+   collection's colour, the title, the passage rendered by the one renderer,
+   then Open and Remove from this tag in the head and the rest in the one
+   menu, which a right-click on the head opens too. The head is a row that
+   wraps, so a long title never runs under its buttons. #}
 <ol class="tagged-list">
   {% for item in tagged %}
-  <li class="tagged" data-kind="{{ item.kind }}" data-state="{{ item.state }}">
-    <p class="tagged-head">{{ icon("file-text") if item.kind == "document" else icon("hash") }}
-      {% if item.href %}<a class="title" href="{{ item.href }}">{{ item.title }}</a>{% else %}<span class="title">{{ item.title }}</span>{% endif %}</p>
-    {% if item.quote %}<blockquote class="tag-quote">{{ item.quote }}</blockquote>{% endif %}
-    <p class="tag-link role-command">{{ item.link }}</p>
+  <li class="tagged"{% if item.collection %} data-collection="{{ item.collection }}"{% endif %} data-kind="{{ item.kind }}" data-state="{{ item.state }}">
+    <div class="tagged-head" data-menu-host>
+      <div class="tagged-actions">
+        {% if item.href %}<a class="ghost" href="{{ item.href }}" aria-label="{{ open_at_passage }}" title="{{ open_at_passage }}">{{ icon("arrow-up-right") }}</a>{% endif %}
+        <form class="untag" action="/tags/remove" method="post">
+          {{ untag_fields(item) }}
+          <button type="submit" class="ghost" aria-label="{{ item.remove_label }}" title="{{ item.remove_label }}">{{ icon("x") }}</button>
+        </form>
+        {% call menu(menu_for(item.title), item.title) %}
+        {% if item.href %}<a class="item" role="menuitem" href="{{ item.href }}">{{ icon("arrow-up-right") }}<span>{{ open_at_passage }}</span></a>{% endif %}
+        {% if item.edit_href %}<a class="item" role="menuitem" href="{{ item.edit_href }}" hx-get="{{ item.edit_href }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("pencil") }}<span>{{ edit_this_annotation }}</span></a>{% endif %}
+        <form class="untag" action="/tags/remove" method="post">
+          {{ untag_fields(item) }}
+          <button type="submit" class="item" role="menuitem">{{ icon("x") }}<span>{{ remove_tag }}</span></button>
+        </form>
+        {% endcall %}
+      </div>
+      <p class="tagged-title">{{ icon("file-text") if item.kind == "document" else icon("hash") }}
+        {% if item.href %}<a class="title" href="{{ item.href }}">{{ item.title }}</a>{% else %}<span class="title">{{ item.title }}</span>{% endif %}</p>
+      <p class="tag-link role-command">{{ item.link }}</p>
+    </div>
+    {# Marked by kennis's own renderer, so `safe`. #}
+    {% if item.passage %}<div class="tagged-passage">{{ item.passage | safe }}</div>{% endif %}
     {% if item.trouble %}<p class="tag-trouble role-warning">{{ icon("triangle-alert") }}<span>{{ item.trouble }}</span></p>{% endif %}
-    <form class="untag" action="/tags/remove" method="post">
-      <input type="hidden" name="tag" value="{{ tag }}">
-      <input type="hidden" name="link" value="{{ item.link }}">
-      <input type="hidden" name="annotation" value="{{ item.annotation }}">
-      {% if item.project %}<input type="hidden" name="project" value="{{ item.project }}">{% endif %}
-      <input type="hidden" name="back" value="{{ back }}">
-      <button type="submit" aria-label="{{ item.remove_label }}">{{ icon("x") }}<span>{{ remove_tag }}</span></button>
-    </form>
   </li>
   {% endfor %}
 </ol>
