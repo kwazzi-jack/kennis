@@ -111,7 +111,7 @@ def test_openai_with_a_fastembed_model_says_so_when_the_service_refuses():
     binding = ModelBinding(kind="openai", model="BAAI/bge-small-en-v1.5")
 
     with pytest.raises(EmbeddingUnavailable) as raised:
-        embed_texts(binding, ["a passage"], embedder=Refusing())
+        embed_texts(binding, ["a passage"], embedder=Refusing(), role="document")
 
     said = str(raised.value)
     assert "model_not_found" in said, "the service's own answer is kept"

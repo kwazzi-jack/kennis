@@ -239,7 +239,7 @@ def test_the_default_backend_really_embeds(tmp_path: Path):
         "Gain solutions are derived per antenna and per time interval.",
     ]
 
-    matrix = embed_texts(binding, texts)
+    matrix = embed_texts(binding, texts, role="document")
 
     assert matrix.shape == (3, 384)
     assert matrix.dtype == np.float32

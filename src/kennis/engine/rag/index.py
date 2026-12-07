@@ -528,6 +528,7 @@ def _vectors_for(
                 embedder=active,
                 batch_size=batch_size,
                 events=events,
+                role="document",
             )
             cache.put(document.id, digest, block)
             blocks.append(block)

@@ -135,6 +135,21 @@ unrelated question then has about a one-in-ten chance of passing the
 reference by accident. Two levels are all such a reference can tell apart.
 The hits are ranked as for any model.
 
+### A query is sent with the prompt its model expects
+
+Some embedding models are trained to read a query written differently from
+a document. Qwen3-Embedding is one: a query reads
+`Instruct: Given a search query, retrieve relevant passages that answer the
+query` followed by `Query:` and the query, and a document is plain text.
+kennis adds that prompt wherever it embeds a query - a search's meaning leg
+and the twenty unrelated questions above - and never to a chunk, so
+choosing such a model needs no different index. The prompt names no
+subject, because kennis knows nothing about what a corpus holds.
+
+Only models whose documents take no prompt are handled so far. A model
+trained with a document prompt as well, such as embeddinggemma or nomic's,
+is sent plain text on both sides.
+
 Use `--scores raw` to see the underlying numbers in any case:
 
 ```

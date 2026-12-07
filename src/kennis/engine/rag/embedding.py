@@ -41,6 +41,7 @@ from platformdirs import user_cache_dir
 
 from kennis.engine.errors import EmbeddingUnavailable, SettingsError
 from kennis.engine.events import FETCH_MODEL, EventSink, ItemStarted
+from kennis.engine.rag.prompts import query_prompt
 from kennis.engine.settings import EMBEDDING_DEFAULTS, credential, load_settings
 from kennis.telemetry import refuse_onnx_runtime_telemetry
 
@@ -58,6 +59,8 @@ type Kind = Literal["fastembed", "ollama", "openai"]
 type ProgressCallback = Callable[[int, int], None]
 
 KINDS: Final[tuple[str, ...]] = ("fastembed", "ollama", "openai")
+
+type Role = Literal["query", "document"]
 
 # Texts per request. Both hosted backends accept a batch; a modest size bounds
 # the peak request while still amortising per-call overhead.
@@ -152,8 +155,14 @@ def embed_texts(
     batch_size: int = _BATCH_SIZE,
     on_progress: ProgressCallback | None = None,
     events: EventSink | None = None,
+    role: Role,
 ) -> np.ndarray:
     """`texts` as an `(len(texts), dim)` float32 matrix, in input order.
+
+    `role` says whether the texts are queries or documents, and has no
+    default so a new caller has to say: a query is sent with the prompt
+    its model was trained on (`prompts.query_prompt`, #753), a document
+    as it is.
 
     `embedder` is supplied by the caller so a test hands over something that
     never downloads a model; left out, one is built for `binding.kind`, and
@@ -172,6 +181,9 @@ def embed_texts(
         # not known until it has embedded something. A caller stacks only
         # blocks that have rows.
         return np.zeros((0, 0), dtype=np.float32)
+
+    if role == "query" and (prompt := query_prompt(binding.model)) is not None:
+        texts = [f"{prompt}{text}" for text in texts]
 
     active = embedder if embedder is not None else embedder_for(binding, events=events)
     batches = [texts[at : at + batch_size] for at in range(0, len(texts), batch_size)]
