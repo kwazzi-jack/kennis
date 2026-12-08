@@ -75,8 +75,17 @@ can fail. It is MinerU's and ONNX Runtime's, not kennis's, and it is rare
 for documents of ordinary length.
 
 **What you can do.** Close programs that use the GPU and add the document
-again, or set `conversion.device` to `cpu` for that add (slower, but it
-does not fail this way).
+again, or convert it on the CPU for that add alone (slower, but it does
+not fail this way). When the failure names the graphics card, kennis
+offers the second: the window draws a **Convert again on the CPU** button
+beside the refusal, and the command line prints the command, such as
+
+```console
+$ kennis corpus add --collection literature --device cpu Thompson.pdf
+```
+
+`--device` applies to that add only; `conversion.device` is left as it is,
+because the failure depends on what else holds the GPU at the time.
 
 ### Faults in the converted text {#conversion-text-faults}
 

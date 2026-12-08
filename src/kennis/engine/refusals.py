@@ -186,12 +186,18 @@ class BibliographyIncomplete:
 class NothingConverted:
     """A file the converter read and produced no markdown from.
 
-    `problem` is the converter's own account where it gave one.
+    `problem` is the converter's own account where it gave one. When the
+    run failed on the graphics card, the same add on the CPU is offered
+    (#696, #745): `path`, `collection` and `group` are what that add needs.
     """
 
     code: ClassVar[str] = "nothing-converted"
     name: str
     problem: str | None = None
+    path: str = ""
+    collection: str = ""
+    group: str = ""
+    on_graphics_card: bool = False
 
 
 @dataclass(frozen=True, slots=True)

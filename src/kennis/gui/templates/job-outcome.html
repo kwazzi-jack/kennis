@@ -34,7 +34,7 @@
       {% for choice, address in repair.candidates %}
       <span class="candidate"><label><input type="radio" name="identifier" value="{{ choice }}" required> {{ choice }}</label>{% if address %} <a href="{{ address }}" target="_blank" rel="noopener noreferrer" title="{{ open_candidate(choice) }}" aria-label="{{ open_candidate(choice) }}">{{ icon("arrow-up-right") }}</a>{% endif %}</span>
       {% endfor %}
-      <button type="submit">{{ repair.label }}</button>
+      <button type="submit">{% if repair.icon %}{{ icon(repair.icon) }}{% endif %}{{ repair.label }}</button>
     </form>
     {% endfor %}
     <form class="skip" action="/skip" hx-get="/skip" hx-target="closest .repairs" hx-swap="outerHTML">

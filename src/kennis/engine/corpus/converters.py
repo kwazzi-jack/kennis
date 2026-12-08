@@ -60,6 +60,7 @@ from kennis.engine.errors import (
     ConversionFailed,
     ConverterRefused,
     ConverterUnavailable,
+    GraphicsCardFailed,
     TaskCancelled,
 )
 from kennis.engine.settings import (
@@ -87,6 +88,9 @@ class ConversionBatch:
     # The process's own wording when it exited non-zero, whether or not it
     # still produced output for some documents.
     failure_reason: str | None = None
+    # Whether that failure was the graphics card's, so the documents it
+    # cost can be offered the same add on the CPU (#696, #745).
+    graphics_fault: bool = False
     # What the run cost, in cents, when the converter was told. `None` is
     # "nothing was reported", which is what a local converter always means -
     # not `0.0`, which is a claim about money. A hosted conversion of a
@@ -333,6 +337,13 @@ class MineruOptions:
 _GRAPHICS_FAULT: Final = re.compile(r"webgpu|cuda|out of memory|\bgpu\b", re.IGNORECASE)
 
 
+def failed_on_graphics_card(reason: str, device: Device) -> bool:
+    """Whether MinerU's own error names the graphics card, in a run that
+    was allowed to use one. Read from MinerU's line alone, before kennis
+    adds the settings the run had, which name the device themselves."""
+    return device != "cpu" and _GRAPHICS_FAULT.search(reason) is not None
+
+
 class MineruConverter:
     """The local binary-document converter."""
 
@@ -385,8 +396,13 @@ class MineruConverter:
 
         failed = _failure_reason(completed) if completed.returncode != 0 else None
         reason = None if failed is None else f"{failed} ({self._ran_with(failed)})"
+        on_card = failed is not None and failed_on_graphics_card(
+            failed, self.options.device
+        )
         if not markdown and reason is not None:
-            raise ConversionFailed(f"mineru failed: {reason}")
+            raise (GraphicsCardFailed if on_card else ConversionFailed)(
+                f"mineru failed: {reason}"
+            )
 
         markdown, repairs = self._finish(markdown)
         return ConversionBatch(
@@ -394,6 +410,7 @@ class MineruConverter:
             front_page=front_page,
             stamps=stamps,
             failure_reason=reason,
+            graphics_fault=on_card,
             repairs=repairs,
             images=images,
         )
@@ -407,7 +424,7 @@ class MineruConverter:
             f"with conversion.quality {self.options.quality} and "
             f"conversion.device {self.options.device}"
         )
-        if self.options.device != "cpu" and _GRAPHICS_FAULT.search(reason):
+        if failed_on_graphics_card(reason, self.options.device):
             said += (
                 "; if another program holds the graphics card's memory, close it, "
                 "or set conversion.device to cpu"
@@ -788,7 +805,7 @@ def require_converter(converter: Converter, paths: Sequence[Path]) -> None:
     )
 
 
-def default_converter() -> Converter:
+def default_converter(device: Device | None = None) -> Converter:
     """The converter kennis uses when a caller names none.
 
     One indirection, so choosing between them is a change here rather than at
@@ -802,7 +819,10 @@ def default_converter() -> Converter:
     return MineruConverter(
         MineruOptions(
             quality=conversion.quality,
-            device=conversion.device,
+            # One add may ask for a device over the setting: the CPU, for
+            # a document that failed on a graphics card another program
+            # held (#696). The setting is not changed.
+            device=device or conversion.device,
             threads=conversion.threads,
             seconds_per_document=conversion.timeout_minutes * 60,
         ),

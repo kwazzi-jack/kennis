@@ -88,7 +88,9 @@ def context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Context:
     monkeypatch.setenv("KENNIS_CORPUS_ROOT", str(tmp_path / "corpus"))
     monkeypatch.setenv("KENNIS_EMBEDDING_BACKEND", "none")
     assert CliRunner().invoke(main, ["corpus", "init"]).exit_code == 0
-    monkeypatch.setattr(adding, "default_converter", FigureConverter)
+    monkeypatch.setattr(
+        adding, "default_converter", lambda device=None: FigureConverter()
+    )
     courtesy.forget_hosts()
     return existing_corpus()
 

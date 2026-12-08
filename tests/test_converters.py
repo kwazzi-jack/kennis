@@ -32,7 +32,11 @@ from kennis.engine.corpus.converters import (
     _stage,
     default_converter,
 )
-from kennis.engine.errors import ConversionFailed, ConverterUnavailable
+from kennis.engine.errors import (
+    ConversionFailed,
+    ConverterUnavailable,
+    GraphicsCardFailed,
+)
 from platforms import needs_a_posix_shell
 
 
@@ -1079,3 +1083,30 @@ def test_a_graphics_card_fault_says_what_to_try(
     said = str(raised.value)
     assert f"conversion.device {device}" in said
     assert ("set conversion.device to cpu" in said) is advised
+    # The fact a front end offers the same add on the CPU by (#745).
+    assert isinstance(raised.value, GraphicsCardFailed) is advised
+
+
+@pytest.mark.parametrize(
+    ("error", "on_card"),
+    [("WebGPU: Invalid buffer due to a previous error", True), ("encrypted", False)],
+)
+def test_a_run_that_converted_some_says_whether_the_card_failed(
+    fake_mineru: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: str,
+    on_card: bool,
+) -> None:
+    from kennis.engine.corpus.converters import MineruOptions
+
+    monkeypatch.setenv("MINERU_FAKE_SKIP", "doomed")
+    monkeypatch.setenv("MINERU_FAKE_EXIT", "1")
+    monkeypatch.setenv("MINERU_FAKE_ERROR", error)
+
+    batch = MineruConverter(MineruOptions(device="auto")).convert(
+        [a_pdf(tmp_path / "doomed.pdf"), a_pdf(tmp_path / "fine.pdf")]
+    )
+
+    assert [path.name for path in batch.markdown] == ["fine.pdf"]
+    assert batch.graphics_fault is on_card

@@ -274,6 +274,16 @@ def remedies_for_refusal(refusal: Refusal) -> tuple[str, ...]:
             return (f"kennis corpus add -n {quoted_for_this_shell(named)}",)
         case SiteUnreached(moved_to=moved_to) if moved_to is not None:
             return (f"kennis corpus add -d {quoted_for_this_shell(moved_to)}",)
+        case NothingConverted(
+            on_graphics_card=True, path=path, collection=collection, group=group
+        ) if path and collection:
+            # The same add on the CPU, which converted both of #696's
+            # textbooks; the setting is left as it is.
+            grouped = f" --group {quoted_for_this_shell(group)}" if group else ""
+            return (
+                f"kennis corpus add --collection {collection}{grouped} "
+                f"--device cpu {quoted_for_this_shell(path)}",
+            )
         case (
             Quoted()
             | SameContent()

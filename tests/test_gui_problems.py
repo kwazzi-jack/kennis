@@ -280,6 +280,13 @@ EVERY_REFUSAL: list[Refusal] = [
     NotAnInput(identifier="nonsense"),
     BibliographyIncomplete(name="refs.bib", citekeys=("a", "b")),
     NothingConverted(name="d.pdf", problem=None),
+    NothingConverted(
+        name="e.pdf",
+        problem="mineru failed: WebGPU error",
+        path="/papers/e.pdf",
+        collection="literature",
+        on_graphics_card=True,
+    ),
     SymlinkSkipped(),
     KennisOwn(),
     UnsupportedFormat(suffix=".xyz"),

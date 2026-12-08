@@ -47,6 +47,7 @@ from kennis.engine.corpus.collection import Collection
 from kennis.engine.corpus.conversions import KeptConversions, conversions_root
 from kennis.engine.corpus.converters import (
     Converter,
+    Device,
     ReusedConversion,
     default_converter,
 )
@@ -110,6 +111,7 @@ from kennis.engine.docs.versions import (
 from kennis.engine.errors import (
     ConversionFailed,
     ConverterRefused,
+    GraphicsCardFailed,
     InputError,
     KennisError,
 )
@@ -193,6 +195,10 @@ class AddOptions:
     title: str | None = None
     group: str | None = None
     keep_original: bool = False
+    # The device to convert on for this add alone, over
+    # `conversion.device`: the CPU, for a document that failed on a
+    # graphics card another program held (#696). None is the setting.
+    device: Device | None = None
     # An arXiv identifier, DOI or bibcode supplied by hand for a paper that
     # does not state one on its own first page. Literature only.
     identifier: str | None = None
@@ -451,9 +457,11 @@ def add_notes(
         record,
         options,
         KeptConversions(
-            converter or default_converter(), conversions_root(collection.root)
+            converter or default_converter(options.device),
+            conversions_root(collection.root),
         ),
         sink,
+        collection.name,
     )
 
     # How far the add is, as a conversion says it: none before the first
@@ -729,12 +737,32 @@ def duplicate_of(record: Uniqueness, converted: Converted) -> str | None:
     return record.checksums.get(converted.sha256)
 
 
+def _not_converted(
+    path: Path,
+    problem: str | None,
+    on_graphics_card: bool,
+    collection: str,
+    options: AddOptions,
+) -> NothingConverted:
+    """A document the converter produced nothing from, with what the same
+    add on the CPU would need when the graphics card was the fault."""
+    return NothingConverted(
+        name=path.name,
+        problem=problem,
+        path=str(path),
+        collection=collection,
+        group=options.group or "",
+        on_graphics_card=on_graphics_card,
+    )
+
+
 def _plan_binaries(
     candidates: Sequence[Path],
     record: Uniqueness,
     options: AddOptions,
     converter: Converter,
     sink: EventSink,
+    collection: str,
 ) -> _Plan:
     """Settle the duplicates and convert the rest, before anything is written."""
     plan = _Plan()
@@ -774,7 +802,13 @@ def _plan_binaries(
                 plan.settled[path] = AddOutcome(
                     identifier=str(path),
                     outcome=Outcome.FAILED,
-                    refusal=NothingConverted(name=path.name, problem=str(error)),
+                    refusal=_not_converted(
+                        path,
+                        str(error),
+                        isinstance(error, GraphicsCardFailed),
+                        collection,
+                        options,
+                    ),
                 )
             sink.emit(Progress(operation="add", completed=number, total=len(runs)))
             continue
@@ -784,8 +818,12 @@ def _plan_binaries(
                 plan.settled[path] = AddOutcome(
                     identifier=str(path),
                     outcome=Outcome.FAILED,
-                    refusal=NothingConverted(
-                        name=path.name, problem=batch.failure_reason
+                    refusal=_not_converted(
+                        path,
+                        batch.failure_reason,
+                        batch.graphics_fault,
+                        collection,
+                        options,
                     ),
                 )
                 continue
@@ -945,9 +983,11 @@ def add_literature(
         record,
         options,
         KeptConversions(
-            converter or default_converter(), conversions_root(collection.root)
+            converter or default_converter(options.device),
+            conversions_root(collection.root),
         ),
         sink,
+        collection.name,
     )
 
     # Counted as the notes are (#11).

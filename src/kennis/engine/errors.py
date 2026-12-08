@@ -274,6 +274,12 @@ class ConversionFailed(KennisError):
     default_resolution = "kennis corpus add --help"
 
 
+class GraphicsCardFailed(ConversionFailed):
+    """A converter run that failed on the graphics card and produced
+    nothing. Its own class so a refusal can offer the same add on the CPU
+    (#696, #745) without reading the converter's sentence."""
+
+
 class ConverterRefused(ConversionFailed):
     """The converter turned kennis away, whatever the document: a hosted
     service rejecting its API key.

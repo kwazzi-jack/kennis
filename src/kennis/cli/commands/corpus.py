@@ -31,6 +31,7 @@ from kennis.engine.corpus.schema import COLLECTION_NAMES
 
 if TYPE_CHECKING:
     from kennis.engine.corpus.add import AddOptions, AddReport
+    from kennis.engine.corpus.converters import Device
     from kennis.engine.corpus.sync import CorpusSync, MissingPaper
     from kennis.engine.errors import KennisError
     from kennis.engine.history.freshness import Freshness
@@ -278,6 +279,15 @@ def tree_command(collection: str | None) -> None:
 )
 @click.option("--max-pages", type=int, default=300, show_default=True)
 @click.option("--max-depth", type=int, default=5, show_default=True)
+@click.option(
+    "--device",
+    type=click.Choice(["auto", "cpu", "gpu"]),
+    default=None,
+    help=(
+        "Convert on this device for this add alone, over conversion.device: "
+        "cpu for a document that failed on the graphics card."
+    ),
+)
 def add_command(
     identifiers: tuple[str, ...],
     collection: str | None,
@@ -295,6 +305,7 @@ def add_command(
     refresh: bool,
     max_pages: int,
     max_depth: int,
+    device: Device | None,
 ) -> None:
     """Add files, directories or URLs to one collection."""
     from kennis.engine.corpus.add import AddOptions
@@ -331,6 +342,7 @@ def add_command(
         refresh=refresh,
         max_pages=max_pages,
         max_depth=max_depth,
+        device=device,
         batch_size=context.settings.conversion.batch_size,
         # arXiv's pacing, for arXiv: a docs host gets its own default. Every
         # caller passed this to every collection, and a 300-page site took

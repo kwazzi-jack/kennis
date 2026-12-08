@@ -401,7 +401,10 @@ def test_a_converter_failure_fails_only_its_own_document(
     assert by_identifier[str(good)].outcome is Outcome.ADDED
     assert by_identifier[str(bad)].outcome is Outcome.FAILED
     assert by_identifier[str(bad)].refusal == NothingConverted(
-        name="doomed.pdf", problem="one document was unreadable"
+        name="doomed.pdf",
+        problem="one document was unreadable",
+        path=str(bad),
+        collection="notes",
     )
     assert len(notes.contents().documents) == 1
 

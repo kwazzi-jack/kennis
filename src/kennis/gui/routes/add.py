@@ -17,6 +17,7 @@ from fastapi.responses import (
 from kennis.context import Context, existing_corpus
 from kennis.engine.corpus.add import AddOptions, AddReport, unusable_docs_input
 from kennis.engine.corpus.collection import Collection
+from kennis.engine.corpus.converters import Device
 from kennis.engine.corpus.intake import uploaded_as
 from kennis.engine.corpus.preview import check_lines, preview_paper, preview_site
 from kennis.engine.corpus.schema import COLLECTION_NAMES
@@ -191,6 +192,9 @@ def _add_options(context: Context, form: FormData) -> AddOptions | str:
         return str(refused)
 
 
+_DEVICES: Final[dict[str, Device]] = {"auto": "auto", "cpu": "cpu", "gpu": "gpu"}
+
+
 def _options_of(
     context: Context,
     form: FormData,
@@ -227,6 +231,9 @@ def _options_of(
         project=str(form.get("project") or "") or None,
         version=str(form.get("version") or "").strip() or None,
         refresh=form.get("refresh") == "on",
+        # Posted only by the button that converts a document again on the
+        # CPU (#696); anything else is the setting.
+        device=_DEVICES.get(str(form.get("device") or "")),
         batch_size=context.settings.conversion.batch_size,
         # arXiv's pacing, for arXiv: a site gets the docs default.
         request_delay_seconds=(
