@@ -95,6 +95,22 @@ def test_ticking_the_tag_being_typed_takes_the_typed_name(
     assert shown_tags(dialog) == list(TAGS)
 
 
+def test_ticking_a_tag_found_inside_its_name_takes_the_typed_name(
+    dialog: playwright.Page,
+) -> None:
+    """The list keeps a tag holding the typed letters anywhere, so ticking
+    it takes those letters too: left in the field, `ain` would be added as
+    a tag of its own beside `gains` (Copilot's review of #77)."""
+    dialog.fill("input.tag-names", "ain")
+    dialog.dispatch_event("input.tag-names", "input")
+    assert shown_tags(dialog) == ["gains"]
+
+    dialog.check(".tag-picker input[value=gains]")
+
+    assert dialog.input_value("input.tag-names") == ""
+    assert shown_tags(dialog) == list(TAGS)
+
+
 def test_a_ticked_tag_is_never_hidden(dialog: playwright.Page) -> None:
     dialog.check(".tag-picker input[value=bandpass]")
 

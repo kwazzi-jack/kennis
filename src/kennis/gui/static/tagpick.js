@@ -32,13 +32,15 @@
   });
 
   // Ticking a tag that the typed name was finding takes the name from the
-  // field, so it is not sent twice and the list shows again.
+  // field, so it is not sent twice and the list shows again. "Finding" is
+  // the filter's own test above - the letters anywhere in the tag - or
+  // `ain` stays typed after `gains` is ticked and is added as a tag.
   document.addEventListener("change", function (event) {
     var box = event.target;
     if (!box.matches || !box.matches(".tag-picker input[type=checkbox]")) { return; }
     var field = box.form && box.form.querySelector("input.tag-names");
     if (!field || !box.checked) { return; }
-    if (lastTyped(field) && box.value.indexOf(lastTyped(field)) === 0) {
+    if (lastTyped(field) && box.value.indexOf(lastTyped(field)) !== -1) {
       var parts = field.value.split(",");
       parts.pop();
       // Left ready for the next name, so the whole list shows again.
