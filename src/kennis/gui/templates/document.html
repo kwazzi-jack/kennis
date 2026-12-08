@@ -8,7 +8,7 @@
 {% block centre %}
 <nav class="doc-bar" aria-label="{{ crumbs_label }}">
   <span class="crumbs">
-    {% if search_crumb %}<a href="/?q={{ question | urlencode }}">{{ search_crumb }}</a><span class="sep">/</span>{% endif %}
+    {% if search_crumb %}<a href="/?{{ search_query }}">{{ search_crumb }}</a><span class="sep">/</span>{% endif %}
     {% set crumb_name, crumb_href = document.crumb %}
     {% if crumb_href %}<a class="crumb-collection" href="{{ crumb_href }}">{{ crumb_name }}</a>{% else %}<span class="crumb-collection">{{ crumb_name }}</span>{% endif %}<span class="sep">/</span>
     {% if document.group %}<span>{{ document.group }}</span><span class="sep">/</span>{% endif %}

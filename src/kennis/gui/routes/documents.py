@@ -41,11 +41,12 @@ from kennis.gui.pages import (
     DOCUMENT_TEXT,
     ShownDocument,
     document_link,
+    search_query,
     shown_bundle_document,
     shown_document,
     shown_matches,
 )
-from kennis.gui.responses import TEMPLATES, PostedForm, problem_page
+from kennis.gui.responses import SCOPES, TEMPLATES, PostedForm, problem_page
 from kennis.gui.tagged import (
     DocumentAnnotations,
     ShownDocumentTag,
@@ -62,8 +63,21 @@ from kennis.retrieval import (
     chunk_range,
     document_chunks,
 )
+from kennis.scopes import EVERY_SCOPE
 
 router = APIRouter()
+
+
+def _offered_scope(scope: str) -> str:
+    """The scope a hit's link carried, when the search box offers it: an
+    address is typed by anyone, and the box has no hint for a scope it
+    does not offer."""
+    return scope if scope in (EVERY_SCOPE, *SCOPES) else EVERY_SCOPE
+
+
+def _offered_mode(mode: str) -> str:
+    """The mode a hit's link carried, when the search box offers it."""
+    return mode if mode in {value for value, _ in words.MODE_CHOICES} else ""
 
 
 def _document_context(
@@ -81,6 +95,8 @@ def _document_context(
     reference: str | None = None,
     figures_action: str | None = None,
     figures_remembered: bool = False,
+    scope: str = "",
+    mode: str = "",
 ) -> dict[str, object]:
     """What a document page needs, from either store.
 
@@ -96,6 +112,8 @@ def _document_context(
             question=question,
             collection=document.collection,
             document_id=document.document_id,
+            scope=scope,
+            mode=mode,
         )
         if question and placeable
         else ()
@@ -114,6 +132,11 @@ def _document_context(
         "stop_action": words.STOP_LOADING_IMAGES,
         "mark_withheld": words.MARK_WITHHELD if withheld else None,
         "question": question,
+        # The search the reader came from, as its hit's link carried it
+        # (#741): the box draws it, and the way back asks for it again.
+        "scope": scope,
+        "mode": mode,
+        "search_query": search_query(question, scope, mode),
         "search_crumb": words.search_crumb(question) if question else None,
         "matches": matches,
         "matches_withheld": bool(question) and placeable is False,
@@ -271,6 +294,8 @@ def serve_document(
     images: str = "",
     chunk: str = "",
     q: str = "",
+    scope: str = "",
+    mode: str = "",
 ) -> HTMLResponse:
     context = existing_corpus()
     remembered = loads_figures(context.corpus_root, collection, document_id)
@@ -312,6 +337,8 @@ def serve_document(
         _document_context(
             document,
             question=q,
+            scope=_offered_scope(scope),
+            mode=_offered_mode(mode),
             load_remote=load_remote,
             withheld=withheld,
             placeable=None if freshness is None else freshness.state == "in step",
@@ -428,6 +455,8 @@ def serve_bundle_document(
     images: str = "",
     chunk: str = "",
     q: str = "",
+    scope: str = "",
+    mode: str = "",
 ) -> HTMLResponse:
     """One note out of this project's bundle.
 
@@ -481,6 +510,8 @@ def serve_bundle_document(
         _document_context(
             document,
             question=q,
+            scope=_offered_scope(scope),
+            mode=_offered_mode(mode),
             load_remote=load_remote,
             withheld=withheld,
             placeable=None if freshness is None else freshness.state == "in step",

@@ -184,6 +184,8 @@ def _hits_context(
             chips_finder(existing_corpus(), others),
             corpus_root=existing_corpus().corpus_root,
             paint=highlight_name("annotated-passage", kept_colour),
+            scope=scope,
+            mode=mode,
         )
         context["kept_tag_colours"] = kept_colours
         context["highlight_css"] = highlight_css([kept_colour])
@@ -411,8 +413,12 @@ def serve_hits(
     pushed = versions_query(carried if isinstance(carried, tuple) else ())
     # The project too, or a reload forgets the filter it was chosen with.
     narrowed = f"&project={quote(project)}" if project else ""
-    answer.headers["HX-Push-Url"] = (
+    address = (
         f"/?q={quote(q)}&scope={quote(scope)}{narrowed}{chosen}{pushed}"
         f"{tags_query(tag or ())}"
     )
+    # An empty box is not a search, so it takes no step of its own: a mode
+    # or a scope chosen there, or the box emptied, replaces the entry the
+    # page is on rather than adding one Back would visit (Brian, #741).
+    answer.headers["HX-Push-Url" if q else "HX-Replace-Url"] = address
     return answer

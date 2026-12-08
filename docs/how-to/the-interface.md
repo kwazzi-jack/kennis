@@ -118,16 +118,22 @@ whole passage** opens it in place to the whole chunk, the text before and
 after appearing around what was already shown, and the hit's title opens
 the document at that passage.
 
-The bookmark tab on a hit's top edge lists what can be done with the
-passage: open the document at it, tag it, or copy its words with their
-citation in your citation style. Point at the tab, move to it with Tab, or
-tap it. A document's details copy its full reference.
+The document keeps the search you opened it from: its search box holds the
+words, the scope and the mode, and its way back to the results and its list
+of matching passages search the same way again. Choosing a scope or a mode
+while the search box is empty changes the address without adding a step to
+the browser's history, so Back never stops at an empty search.
+
+The **...** button in a hit's head, or a right-click on the hit, opens its
+menu: open the document at the passage, tag it, or copy its words with
+their citation in your citation style. A document's details copy its full
+reference.
 
 Opening a hit renders the document as HTML: headings, tables, code blocks,
 and mathematics typeset with KaTeX.
 
 A hit shows the tags on its passage and on its document, each in its
-tag's colour. **Tag this passage** in the bookmark tab tags it, and **Tag
+tag's colour. **Tag this passage** in the hit's menu tags it, and **Tag
 this document** in a document's details tags it whole; the details also
 list the document's tags, each with a button that removes it, and the
 text shows each tagged passage's tags beside it. The pane lists every
@@ -171,6 +177,10 @@ a dialog, or a page if scripts are off:
 | Index | build the search index for one collection or all three |
 | Sync | converge the corpus with every installed pack; a project's context is synced from its menu in the pane, **Sync this project's context** |
 | Pack | install a pack from the path to its `.ken.yml` |
+
+A dialog closes with Escape, with its close button, or with the browser's
+Back button, which leaves you on the page underneath rather than taking
+you off it. After a dialog is closed, Back leaves the page as usual.
 
 **Add has a tab for each kind of thing.** Paper has two ways in, as Zotero
 has them: **Identifier** takes an arXiv ID, a DOI or an ADS bibcode and

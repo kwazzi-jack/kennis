@@ -205,3 +205,87 @@ def test_a_settings_tab_is_a_step_back_can_undo(page: playwright.Page) -> None:
     page.wait_for_url("**tab=documents")
 
     assert moved(page, "back").path == "/settings"
+
+
+# ---------------------------------------------------------------------------
+# Brian's answers (2026-12-08, #741, #755)
+
+
+def opened_note(page: playwright.Page) -> None:
+    """The Note action's dialog, with words typed in it."""
+    page.click("header a.action[href='/remember']")
+    page.wait_for_selector("#dialog dialog[open] textarea")
+    page.fill("#dialog dialog[open] textarea", "half a thought")
+
+
+def test_back_closes_an_open_dialog_and_stays_on_the_page(
+    page: playwright.Page,
+) -> None:
+    results = searched(page, "calibration")
+    opened_note(page)
+    page.evaluate("() => { document.querySelector('main').dataset.before = '1'; }")
+
+    page.go_back()
+    page.wait_for_function("() => !document.querySelector('#dialog dialog')")
+    # Long enough for a redraw htmx asked the server for to have landed.
+    page.wait_for_timeout(300)
+
+    assert shown(page) == results
+    # The page under the dialog was not drawn again by the server.
+    assert page.evaluate("() => !!document.querySelector('main[data-before]')")
+
+
+def test_escape_closes_an_open_dialog_and_stays_on_the_page(
+    page: playwright.Page,
+) -> None:
+    results = searched(page, "calibration")
+    opened_note(page)
+    page.evaluate("() => { document.querySelector('main').dataset.before = '1'; }")
+
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.querySelector('#dialog dialog')")
+    page.wait_for_timeout(300)
+
+    assert shown(page) == results
+    # Taking the dialog's step back did not have the page drawn again.
+    assert page.evaluate("() => !!document.querySelector('main[data-before]')")
+
+
+@pytest.mark.parametrize("closing", ["Escape", "close button"])
+def test_after_a_dialog_is_closed_back_leaves_the_page_at_once(
+    page: playwright.Page, closing: str
+) -> None:
+    first = searched(page, "calibration")
+    searched(page, "calibration gains")
+    opened_note(page)
+    if closing == "Escape":
+        page.keyboard.press("Escape")
+    else:
+        page.click("#dialog dialog[open] [data-close]")
+    page.wait_for_function("() => !document.querySelector('#dialog dialog')")
+    page.wait_for_timeout(200)
+
+    assert moved(page, "back") == first
+
+
+def test_choosing_a_mode_with_an_empty_box_takes_no_step(
+    page: playwright.Page,
+) -> None:
+    steps = page.evaluate("() => history.length")
+
+    page.select_option("header select[name=mode]", "hybrid")
+    page.wait_for_function("() => location.search.includes('mode=hybrid')")
+
+    assert page.evaluate("() => history.length") == steps
+    assert shown(page).recents
+
+
+def test_a_mode_chosen_for_a_search_is_still_a_step(page: playwright.Page) -> None:
+    keywords = searched(page, "calibration")
+    steps = page.evaluate("() => history.length")
+
+    page.select_option("header select[name=mode]", "hybrid")
+    page.wait_for_function("() => location.search.includes('mode=hybrid')")
+
+    assert page.evaluate("() => history.length") == steps + 1
+    assert moved(page, "back") == keywords

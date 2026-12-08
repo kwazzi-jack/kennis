@@ -150,6 +150,7 @@ from kennis.render.words import (
     reused_conversion,
 )
 from kennis.retrieval import Sweep
+from kennis.scopes import EVERY_SCOPE
 
 # Bands rather than raw fused scores, as the other two front ends use:
 # a fused score is a function of rank and says nothing an ordered list
@@ -289,6 +290,8 @@ def shown_hits(
     hits: list[Hit],
     *,
     question: str = "",
+    scope: str = "",
+    mode: str = "",
     chips_of: ChipsOf | None = None,
     corpus_root: Path | None = None,
     paint: str = "annotated-passage",
@@ -343,6 +346,8 @@ def shown_hits(
                         hit.result.chunk.document_id,
                         hit.result.chunk.chunk_index,
                         question,
+                        scope,
+                        mode,
                     )
                     if hit.annotation is None
                     else _annotation_way_in(hit)
@@ -547,6 +552,8 @@ def shown_groups_of(
     chips_of: ChipsOf | None = None,
     corpus_root: Path | None = None,
     paint: str = "annotated-passage",
+    scope: str = "",
+    mode: str = "",
 ) -> list[ShownGroup]:
     """A sweep, in the pieces a page arranges."""
     return [
@@ -558,6 +565,8 @@ def shown_groups_of(
             hits=shown_hits(
                 ordered_by(hits, order),
                 question=question,
+                scope=scope,
+                mode=mode,
                 chips_of=chips_of,
                 corpus_root=corpus_root,
                 paint=paint,
@@ -762,8 +771,26 @@ def shown_key(found: Sweep) -> ShownKey | None:
     )
 
 
+def search_query(question: str, scope: str = "", mode: str = "") -> str:
+    """The query string that asks for a search again: the question, then
+    the scope and the mode where one was chosen (#741). Everywhere and
+    "as configured" are left out, as the search's own address leaves
+    out a mode not chosen."""
+    query = f"q={quote(question)}"
+    if scope and scope != EVERY_SCOPE:
+        query += f"&scope={quote(scope)}"
+    if mode:
+        query += f"&mode={quote(mode)}"
+    return query
+
+
 def _href(
-    collection: str, document_id: str, chunk_index: int, question: str = ""
+    collection: str,
+    document_id: str,
+    chunk_index: int,
+    question: str = "",
+    scope: str = "",
+    mode: str = "",
 ) -> str:
     """Where a hit leads, and it is not one route for all four scopes.
 
@@ -780,7 +807,7 @@ def _href(
     # the results. Back works now that the search is in the address,
     # but a reader three hits deep should not have to press it three
     # times.
-    asked = f"&q={quote(question)}" if question else ""
+    asked = f"&{search_query(question, scope, mode)}" if question else ""
     tail = f"?chunk={chunk_index}{asked}#chunk-{chunk_index}"
     project = project_of_group(collection)
     if project is not None:
@@ -1011,7 +1038,13 @@ class ShownMatch:
 
 
 def shown_matches(
-    chunks: Sequence[Chunk], *, question: str, collection: str, document_id: str
+    chunks: Sequence[Chunk],
+    *,
+    question: str,
+    collection: str,
+    document_id: str,
+    scope: str = "",
+    mode: str = "",
 ) -> tuple[ShownMatch, ...]:
     """The chunks the reader's words occur in, named by their section.
 
@@ -1037,7 +1070,9 @@ def shown_matches(
         shown.append(
             ShownMatch(
                 label=label,
-                href=_href(collection, document_id, chunk.chunk_index, question),
+                href=_href(
+                    collection, document_id, chunk.chunk_index, question, scope, mode
+                ),
             )
         )
     return tuple(shown)
