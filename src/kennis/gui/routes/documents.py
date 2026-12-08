@@ -7,16 +7,22 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
+    RedirectResponse,
 )
 
 from kennis.context import Context, existing_corpus, resolve_context
 from kennis.engine.context.groups import CONTEXT_COLLECTION
 from kennis.engine.context.projects import project_named
 from kennis.engine.context.status import bundle_freshness
+from kennis.engine.corpus.figure_choices import (
+    forget_loading_figures,
+    loads_figures,
+    remember_loading_figures,
+)
 from kennis.engine.errors import (
     KennisError,
 )
@@ -35,11 +41,12 @@ from kennis.gui.pages import (
     DOCUMENT_TEXT,
     ShownDocument,
     document_link,
+    search_query,
     shown_bundle_document,
     shown_document,
     shown_matches,
 )
-from kennis.gui.responses import TEMPLATES, problem_page
+from kennis.gui.responses import SCOPES, TEMPLATES, PostedForm, problem_page
 from kennis.gui.tagged import (
     DocumentAnnotations,
     ShownDocumentTag,
@@ -56,8 +63,21 @@ from kennis.retrieval import (
     chunk_range,
     document_chunks,
 )
+from kennis.scopes import EVERY_SCOPE
 
 router = APIRouter()
+
+
+def _offered_scope(scope: str) -> str:
+    """The scope a hit's link carried, when the search box offers it: an
+    address is typed by anyone, and the box has no hint for a scope it
+    does not offer."""
+    return scope if scope in (EVERY_SCOPE, *SCOPES) else EVERY_SCOPE
+
+
+def _offered_mode(mode: str) -> str:
+    """The mode a hit's link carried, when the search box offers it."""
+    return mode if mode in {value for value, _ in words.MODE_CHOICES} else ""
 
 
 def _document_context(
@@ -73,6 +93,10 @@ def _document_context(
     annotations: DocumentAnnotations,
     annotating: dict[str, str],
     reference: str | None = None,
+    figures_action: str | None = None,
+    figures_remembered: bool = False,
+    scope: str = "",
+    mode: str = "",
 ) -> dict[str, object]:
     """What a document page needs, from either store.
 
@@ -88,6 +112,8 @@ def _document_context(
             question=question,
             collection=document.collection,
             document_id=document.document_id,
+            scope=scope,
+            mode=mode,
         )
         if question and placeable
         else ()
@@ -98,8 +124,19 @@ def _document_context(
         "blocked_note": words.IMAGES_BLOCKED,
         "blocked_tip": words.IMAGES_TIP,
         "blocked_action": words.LOAD_IMAGES,
+        # A corpus document's decision is kept (#734); a bundle's lasts
+        # one page, by the link.
+        "figures_action": figures_action,
+        "figures_remembered": figures_remembered,
+        "remembered_note": words.IMAGES_REMEMBERED,
+        "stop_action": words.STOP_LOADING_IMAGES,
         "mark_withheld": words.MARK_WITHHELD if withheld else None,
         "question": question,
+        # The search the reader came from, as its hit's link carried it
+        # (#741): the box draws it, and the way back asks for it again.
+        "scope": scope,
+        "mode": mode,
+        "search_query": search_query(question, scope, mode),
         "search_crumb": words.search_crumb(question) if question else None,
         "matches": matches,
         "matches_withheld": bool(question) and placeable is False,
@@ -257,9 +294,14 @@ def serve_document(
     images: str = "",
     chunk: str = "",
     q: str = "",
+    scope: str = "",
+    mode: str = "",
 ) -> HTMLResponse:
-    load_remote = images == "on"
     context = existing_corpus()
+    remembered = loads_figures(context.corpus_root, collection, document_id)
+    load_remote = images == "on" or remembered
+    # Read by the content policy after this answers (#734).
+    request.state.remote_figures = remembered
     marked, withheld = _marked(context, collection, document_id, chunk)
     tags = _tags_or_none(
         lambda: document_tags(context, document=document_id, project=None, bundle=None)
@@ -295,6 +337,8 @@ def serve_document(
         _document_context(
             document,
             question=q,
+            scope=_offered_scope(scope),
+            mode=_offered_mode(mode),
             load_remote=load_remote,
             withheld=withheld,
             placeable=None if freshness is None else freshness.state == "in step",
@@ -306,8 +350,27 @@ def serve_document(
             annotations=drawn.found,
             annotating={"collection": collection, "document": document.document_id},
             reference=_reference_of(context, document.document_id),
+            figures_action=f"/document/{collection}/{document.document_id}/figures",
+            figures_remembered=remembered,
         ),
     )
+
+
+@router.post("/document/{collection}/{document_id}/figures")
+def choose_figures(
+    request: Request, collection: str, document_id: str, form: PostedForm
+) -> Response:
+    """Load this document's figures from other sites from now on, or stop
+    (#734); a POST, since it writes, answered by the page again."""
+    root = existing_corpus().corpus_root
+    try:
+        if form.get("load") == "on":
+            remember_loading_figures(root, collection, document_id)
+        else:
+            forget_loading_figures(root, collection, document_id)
+    except KennisError as error:
+        return problem_page(request, error)
+    return RedirectResponse(f"/document/{collection}/{document_id}", status_code=303)
 
 
 def _reference_of(context: Context, document_id: str) -> str | None:
@@ -392,6 +455,8 @@ def serve_bundle_document(
     images: str = "",
     chunk: str = "",
     q: str = "",
+    scope: str = "",
+    mode: str = "",
 ) -> HTMLResponse:
     """One note out of this project's bundle.
 
@@ -445,6 +510,8 @@ def serve_bundle_document(
         _document_context(
             document,
             question=q,
+            scope=_offered_scope(scope),
+            mode=_offered_mode(mode),
             load_remote=load_remote,
             withheld=withheld,
             placeable=None if freshness is None else freshness.state == "in step",

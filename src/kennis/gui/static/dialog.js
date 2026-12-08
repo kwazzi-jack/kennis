@@ -17,17 +17,53 @@
   var slot = document.getElementById("dialog");
   if (!slot) { return; }
 
+  // Back closes an open dialog rather than leaving the page under it
+  // (Brian, #741). Opening one adds a history entry at the same address;
+  // Back pops it, and the dialog closes. Closed any other way - Escape,
+  // its close button, its form sent - the entry is taken back, so the next
+  // Back leaves the page as it would have. Either pop lands on the page's
+  // own entry, which htmx would restore by asking the server for the page
+  // again (#383); this listener runs before htmx's, which is set when the
+  // document has loaded, after this deferred script ran, and stops it.
+  var stepped = false;
+  var takingBack = false;
+
+  window.addEventListener("popstate", function (event) {
+    if (takingBack) {
+      takingBack = false;
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (!stepped) { return; }
+    stepped = false;
+    event.stopImmediatePropagation();
+    var open = slot.querySelector("dialog[open]");
+    if (open) { open.close(); }
+  });
+
   document.body.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail.target !== slot) { return; }
     var dialog = slot.querySelector("dialog");
-    if (dialog && !dialog.open) { dialog.showModal(); }
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      if (!stepped) {
+        history.pushState({ kennisDialog: true }, "", location.href);
+        stepped = true;
+      }
+    }
   });
 
   // A dialog that is closed - by Escape, by its close button, or after
   // its form was sent - is removed, so the next action fetches a fresh
   // form rather than finding the last one half filled in.
   slot.addEventListener("close", function (event) {
-    if (event.target.tagName === "DIALOG") { event.target.remove(); }
+    if (event.target.tagName !== "DIALOG") { return; }
+    event.target.remove();
+    if (stepped) {
+      stepped = false;
+      takingBack = true;
+      history.back();
+    }
   }, true);
 
   // Cancel is a link, so a page without a script can leave; inside a

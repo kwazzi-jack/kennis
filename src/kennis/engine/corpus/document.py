@@ -220,8 +220,14 @@ def _identities_of(mapping: dict[str, object]) -> tuple[str, ...]:
     bib = mapping.get("bib")
     if isinstance(bib, dict):
         found = (bib.get(key) for key in ("arxiv_id", "doi", "bibcode"))
-        return tuple(
+        published = tuple(
             value.lower() for value in found if isinstance(value, str) and value
+        )
+        # Prefixed, as `id_from` writes it, so a reader's name can never be
+        # taken for another paper's DOI or bibcode (#727).
+        local = bib.get("local")
+        return published + (
+            (f"local:{local}",) if isinstance(local, str) and local else ()
         )
 
     docs = mapping.get("docs")

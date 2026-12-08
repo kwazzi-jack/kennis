@@ -486,14 +486,17 @@ def _generic_pages(
     html: dict[str, str] = {}
 
     if mode == "sitemap":
-        urls = [
-            url
-            for url in _sitemap_pages(
-                client, _sitemap_urls(client, origin, robots), origin=origin
-            )
-            if _in_scope(_normalized(url), origin, prefix)
-            and robots.can_fetch(USER_AGENT, url)
-        ]
+        urls = _nearest_first(
+            [
+                url
+                for url in _sitemap_pages(
+                    client, _sitemap_urls(client, origin, robots), origin=origin
+                )
+                if _in_scope(_normalized(url), origin, prefix)
+                and robots.can_fetch(USER_AGENT, url)
+            ],
+            site.base_url,
+        )
     else:
         crawled = crawl_site(
             client,
@@ -532,6 +535,27 @@ def _generic_pages(
         path_prefix=prefix,
         html=html,
     )
+
+
+def _nearest_first(urls: list[str], start: str) -> list[str]:
+    """`urls` with the start page first and then by how many folders below
+    it each lies, the sitemap's own order kept among equals.
+
+    A sitemap lists pages in whatever order its site wrote them, and the
+    page limit cuts from the front, so pydantic's kept fifteen pages of
+    another package's API and not its start page (#722). A crawl needs
+    none of this: it walks breadth first.
+    """
+    start_path = urlsplit(_normalized(start)).path.rstrip("/")
+
+    def distance(url: str) -> int:
+        path = urlsplit(_normalized(url)).path.rstrip("/")
+        if path == start_path:
+            return 0
+        below = path.removeprefix(start_path) if path.startswith(start_path) else path
+        return 1 + below.strip("/").count("/")
+
+    return sorted(urls, key=distance)
 
 
 def _sitemap_urls(

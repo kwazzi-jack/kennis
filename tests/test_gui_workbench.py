@@ -654,8 +654,11 @@ def test_the_window_is_sized_by_the_viewport_and_not_by_arithmetic():
 # /projects/forget (Brian, 2026-11-04); and GET /figure/{path}, an image a
 # document's markdown links (#642); 85th to 89th: POST /annotate/located, a
 # selection found in the document's markdown, POST /annotations, GET and POST
-# /annotations/{id}, and POST /annotations/{id}/delete (#50)
-EXPECTED_ROUTES = 89
+# /annotations/{id}, and POST /annotations/{id}/delete (#50); 90th: POST
+# /document/{collection}/{id}/figures, loading a document's figures from now
+# on or no longer (#734); 91st: GET /move, the dialog a tree menu's "Move
+# to group" opens (#739)
+EXPECTED_ROUTES = 92
 
 
 def every_route(routes: Sequence[BaseRoute]) -> Iterator[APIRoute]:

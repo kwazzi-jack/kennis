@@ -257,10 +257,18 @@ def add_command(
     )
     for relative in addition.copied:
         display.detail(">", describe_copied(relative))
-    if addition.update is None:
-        return
-    _say_what_the_update_did(addition.update, described=False)
-    display.next_step(f"kennis pack install {path}", note="to install this version")
+    if addition.update is not None:
+        _say_what_the_update_did(addition.update, described=False)
+        display.next_step(f"kennis pack install {path}", note="to install this version")
+    # A refused input is an exit of 1, as `corpus add` exits for one (#706);
+    # it exited 0, with "Added 0 entries", for an identifier it refused
+    # (trial 12.6, #723).
+    from kennis.engine.events import Outcome
+
+    if addition.report.counts.get(Outcome.FAILED, 0) or (
+        addition.update is not None and addition.update.unknown_to_arxiv
+    ):
+        raise SystemExit(ExitStatus.FAILED)
 
 
 @pack_group.command(name="remove", cls=KennisCommand)
@@ -417,6 +425,7 @@ def _say_the_rest(result: PackUpdate, *, described: bool = True) -> None:
     from kennis.render.packs import (
         describe_described,
         describe_undescribed,
+        describe_unknown_to_arxiv,
         describe_unselected,
     )
 
@@ -426,6 +435,8 @@ def _say_the_rest(result: PackUpdate, *, described: bool = True) -> None:
         display.detail(">", describe_unselected(result.unselected))
     if result.undescribed:
         display.detail(">", describe_undescribed(result.undescribed))
+    if result.unknown_to_arxiv:
+        display.failure(describe_unknown_to_arxiv(result.unknown_to_arxiv))
 
 
 @pack_group.command(name="validate", cls=KennisCommand)

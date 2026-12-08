@@ -292,6 +292,7 @@ def _dense_leg(
         embedder=embedder,
         batch_size=1,
         events=events,
+        role="query",
     )[0]
     norm = float(np.linalg.norm(vector)) or 1.0
     scores = matrix @ (vector / norm)

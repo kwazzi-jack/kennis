@@ -1,4 +1,4 @@
-<section class="recents" id="recents">
+<section class="recents" id="recents"{% if oob | default(false) %} hx-swap-oob="true"{% endif %}>
 {% if recents %}
   <h2>{{ recents_heading }}</h2>
   <ol class="hits">
@@ -10,5 +10,21 @@
     {% endfor %}
   </ol>
   <p class="recents-foot"><a class="button danger" href="/history/clear" hx-get="/history/clear" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ recents_clear }}</a></p>
+{% elif offer_start %}
+{# No searches yet, or the list was cleared (#740). Not for an empty
+   corpus: its welcome already offers adding, and says it first. #}
+{% set held = pane_now(request) %}
+{% if held.readable and held.collections | sum(attribute="documents") > 0 %}
+  <div class="recents-start">
+    {{ icon("history") }}
+    <h2>{{ recents_empty_heading }}</h2>
+    <p>{{ recents_empty }}</p>
+    <p class="welcome-actions">
+      {% for href, label, icon_name, dialog in recents_empty_actions %}
+      <a class="button" href="{{ href }}"{% if dialog %} hx-get="{{ href }}" hx-target="#dialog" hx-swap="innerHTML"{% endif %}>{{ icon(icon_name) }}<span>{{ label }}</span></a>
+      {% endfor %}
+    </p>
+  </div>
+{% endif %}
 {% endif %}
 </section>

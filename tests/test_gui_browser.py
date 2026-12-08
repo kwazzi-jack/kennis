@@ -329,7 +329,7 @@ def test_reload_draws_the_page_at_the_new_revision(page: playwright.Page) -> Non
 def test_an_index_started_here_reports_its_outcome(page: playwright.Page) -> None:
     page.goto(page.url.split("?")[0] + "index")
 
-    page.click("form[action='/index'] button[type=submit]")
+    page.click("main form[action='/index'] button[type=submit]")
 
     page.wait_for_selector(f"text={JOB_KINDS['index']}", timeout=_WAIT_MS)
     page.wait_for_selector("#job .job[data-state='done']", timeout=_WAIT_MS)
@@ -804,7 +804,7 @@ def test_an_index_starts_without_a_script(address: str) -> None:
         tab.goto(address)
         tab.goto(address.split("?")[0] + "index")
 
-        tab.click("form[action='/index'] button[type=submit]")
+        tab.click("main form[action='/index'] button[type=submit]")
 
         assert "/job/" in tab.url
         browser.close()
@@ -956,7 +956,7 @@ def test_no_link_wears_the_browser_s_own_colour(page: playwright.Page) -> None:
     exist only once something has run, so an index runs first."""
     root = page.url.split("?")[0]
     page.goto(root + "index")
-    page.click("form[action='/index'] button[type=submit]")
+    page.click("main form[action='/index'] button[type=submit]")
     page.wait_for_selector("#job .job[data-state='done']", timeout=_WAIT_MS)
 
     seen: set[str] = set()
@@ -1900,7 +1900,7 @@ def test_a_reset_button_puts_a_choice_back_and_save_writes_it(
     _open_settings(page, address, "documents")
     quality = page.locator('select[name="conversion.quality"]')
     assert quality.input_value() == "fast"
-    assert not _reset_of(page, "conversion.device").count()
+    assert not _reset_of(page, "conversion.device").is_visible()
 
     _reset_of(page, "conversion.quality").click()
     page.wait_for_function(
@@ -1910,13 +1910,37 @@ def test_a_reset_button_puts_a_choice_back_and_save_writes_it(
     )
 
     assert load_settings().conversion.quality == "fast", "a reset writes nothing"
-    assert not _reset_of(page, "conversion.quality").count()
+    assert not _reset_of(page, "conversion.quality").is_visible()
     page.click(".save-bar button[type=submit]")
     page.wait_for_selector(".save-bar .outcome", timeout=_WAIT_MS)
     assert load_settings().conversion.quality == "best"
     assert page.locator(".save-bar .outcome").inner_text() == words.back_to_default(
         [words.SETTING_NAMES["conversion.quality"]]
     )
+
+
+def test_a_field_typed_over_its_saved_default_offers_the_reset(
+    page: playwright.Page, address: str
+) -> None:
+    """Trial 8.10 (#726): "Meaning model" saved at its default and then
+    typed over, or emptied, showed no reset button, because the button was
+    drawn only for a saved value off the default; after a refused empty
+    save the default had to be retyped."""
+    key = "literature.request_delay"
+    _open_settings(page, address, "documents")
+    field = page.locator(f'input[name="{key}"]')
+    assert field.get_attribute("data-default") == "3.0"
+    assert not _reset_of(page, key).is_visible()
+
+    field.fill("7")
+    assert _reset_of(page, key).is_visible()
+
+    field.fill("")
+    assert _reset_of(page, key).is_visible()
+
+    # 3 is 3.0: compared as a number, as Save's own check compares.
+    field.fill("3")
+    assert not _reset_of(page, key).is_visible()
 
 
 def test_a_reset_button_puts_the_chips_back(
@@ -2068,3 +2092,18 @@ def test_text_is_wide_unless_the_reader_chose_otherwise(page: playwright.Page) -
 
     assert page.evaluate(width) not in ("56rem", "none", "")
     assert page.evaluate("() => document.documentElement.dataset.width") == "reading"
+
+
+def test_the_palette_selects_the_entry_whose_name_begins_with_what_is_typed(
+    page: playwright.Page,
+) -> None:
+    """Trial 8.2 (#726): typing "Packs" kept the first entry containing it
+    selected, the action "Sync packs", so Enter opened the sync dialog and
+    not the Packs page."""
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#dialog .palette-input", timeout=_WAIT_MS)
+
+    page.fill("#dialog .palette-input", "packs")
+
+    chosen = page.inner_text("#dialog [role=option][aria-selected=true]")
+    assert chosen.splitlines()[0].strip().casefold().startswith("packs"), chosen

@@ -504,14 +504,25 @@ def put_back_at_start(operation: str) -> str:
     )
 
 
-def waiting_for(behind: str, ahead: int) -> str:
-    """What a job asked for behind others in its lane says until its turn
-    (14b): the nearest by name, and how many more."""
+WAITING: Final = "Waiting"
+
+
+def waiting_behind(behind: str, ahead: int) -> str:
+    """What follows `WAITING` for a job asked for behind others in its
+    lane: the nearest by name, and how many more. Apart, so the terminal
+    prints it as a report line with the verb in its colour and not as a
+    warning (#726)."""
     name = JOB_KINDS.get(behind, behind).lower()
     more = ahead - 1
-    return f"Waiting for the {name} to finish" + (
+    return f"for the {name} to finish" + (
         f", and {count_of(more, 'task')} before it" if more else ""
     )
+
+
+def waiting_for(behind: str, ahead: int) -> str:
+    """What a job asked for behind others in its lane says until its turn
+    (14b), as one sentence."""
+    return f"{WAITING} {waiting_behind(behind, ahead)}"
 
 
 def task_keys(job: str, *, windows: bool) -> str:
@@ -639,3 +650,20 @@ def describe_returned(commit: str, *, added: int, removed: int, changed: int) ->
 # After a return, search still reads the index built before it: the
 # command line's hint closes with this, after the command.
 RETURN_NEEDS_AN_INDEX: Final = "so search sees what the return changed"
+
+
+# A document's mark in a tree, after an editor's source-control view: quiet
+# when the index has the document as it stands, a letter when not. The
+# window's tree and `kennis corpus tree` draw the same letters (#725); the
+# sentence is the window's tooltip and the terminal's key.
+STATE_LETTERS: Final[dict[str, str]] = {
+    "unindexed": "U",
+    "changed": "M",
+    "unreadable": "!",
+}
+
+STATE_WORDS: Final[dict[str, str]] = {
+    "unindexed": "Not indexed yet, so search cannot find it",
+    "changed": "Changed since last indexed, so search finds the old text",
+    "unreadable": "kennis cannot read this document's metadata",
+}

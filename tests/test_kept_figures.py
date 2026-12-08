@@ -70,7 +70,9 @@ def context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Context:
     monkeypatch.setenv("KENNIS_CORPUS_ROOT", str(tmp_path / "corpus"))
     monkeypatch.setenv("KENNIS_EMBEDDING_BACKEND", "none")
     assert CliRunner().invoke(main, ["corpus", "init"]).exit_code == 0
-    monkeypatch.setattr(adding, "default_converter", FigureConverter)
+    monkeypatch.setattr(
+        adding, "default_converter", lambda device=None: FigureConverter()
+    )
     return existing_corpus()
 
 
@@ -159,7 +161,7 @@ def test_git_stores_the_image_byte_for_byte(context: Context, tmp_path: Path) ->
             )
 
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(adding, "default_converter", Converter)
+        patched.setattr(adding, "default_converter", lambda device=None: Converter())
         document = a_paper(context, tmp_path)
     image_of(document).unlink()
     Repository(context.corpus_root).restore(f"notes/Residuals/{FIGURE}")

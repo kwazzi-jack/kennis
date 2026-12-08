@@ -18,6 +18,7 @@ from typing import Final
 from kennis.engine.corpus.add import Uniqueness, write_note
 from kennis.engine.corpus.collection import Collection
 from kennis.engine.corpus.document import Document, read_document
+from kennis.engine.corpus.images import kept_images
 from kennis.engine.corpus.intake import Converted
 from kennis.engine.pack.content import content_digest
 
@@ -25,17 +26,30 @@ COPY_ORIGIN_SCHEME: Final = "copy:"
 
 
 def copied_note(notes: Collection, record: Uniqueness, document: Document) -> Document:
-    """A new note of the person's holding `document`'s title and text,
-    filed at the top of the notes; `document` is not touched."""
+    """A new note of the person's holding `document`'s title and text, and
+    the images its text links, filed at the top of the notes; `document` is
+    not touched.
+
+    The images are found as a conversion's are, by `kept_images` from the
+    document's own directory, so only files beside it are copied and a link
+    elsewhere stays as written (#720). A bare document holds none, and its
+    copy stays a single file.
+    """
+    markdown, images = (
+        kept_images(document.body, document.wrapper_dir)
+        if document.wrapper_dir is not None
+        else (document.body, {})
+    )
     _, path = write_note(
         notes,
         record,
         converted=Converted(
-            markdown=document.body,
+            markdown=markdown,
             via="copy",
             format="markdown",
             origin=f"{COPY_ORIGIN_SCHEME}{document.id}",
             sha256=content_digest(document.body.encode("utf-8")),
+            images=images,
         ),
         title=document.frontmatter.title,
         group=None,

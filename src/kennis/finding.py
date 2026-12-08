@@ -17,14 +17,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from kennis.context import Context
-from kennis.engine.corpus.collection import Collection
+from kennis.engine.corpus.collection import Collection, resolve_in
 from kennis.engine.corpus.document import Document
-from kennis.engine.corpus.layout import index_root
 from kennis.engine.corpus.schema import COLLECTION_NAMES
 from kennis.engine.errors import DocumentNotFound, SearchUnavailable
 from kennis.engine.frontmatter import split_frontmatter
-from kennis.engine.rag.index import load_index
 from kennis.engine.rag.search import ChunkRange, DocumentSpan, read_span
+from kennis.held_indexes import corpus_index
+from kennis.holdings import held_contents
 from kennis.publishing import reading
 
 
@@ -44,7 +44,11 @@ def resolve_document(
     for name in searched:
         candidate = Collection(root=context.corpus_root, name=name)
         try:
-            found.append((candidate, candidate.resolve(handle)))
+            # From the walk kept while the collection is unchanged: a page
+            # asks this several times, and each asking read every document
+            # (#749).
+            contents = held_contents(context.corpus_root, name)
+            found.append((candidate, resolve_in(contents, handle, collection=name)))
         except DocumentNotFound:
             continue
 
@@ -130,7 +134,7 @@ def read_passage(
     only the collection the document was found in, where an index is
     required: `NothingToIndex` names the command that builds it."""
     where, document = resolve_document(context, handle, collection)
-    index = load_index(index_root(context.corpus_root), where.name)
+    index = corpus_index(context, where.name)
     try:
         span = read_span(index, document.id, chunks=chunks)
     except SearchUnavailable as error:

@@ -21,12 +21,12 @@ from kennis.engine.tags import (
     TAG_COLOURS,
     colour_of,
     is_hex_colour,
-    split_tag_names,
     tag_name,
 )
 from kennis.gui import words
 from kennis.gui.outcomes import ShownOutcome
 from kennis.gui.pages import DOCUMENT_TAGS, tags_anchor
+from kennis.gui.picking import colour_new_tags, names_posted
 from kennis.gui.responses import (
     TEMPLATES,
     PostedForm,
@@ -44,11 +44,10 @@ from kennis.gui.tagged import (
     present_bundles,
     shown_tagged,
     tag_href,
-    tags_in_use,
 )
 from kennis.gui.theme import TAG_COLOURS as TAG_COLOUR_VALUES
 from kennis.links import target_of
-from kennis.tagging import Tagged, change_tags
+from kennis.tagging import Tagged, annotation_on, change_tags
 
 router = APIRouter()
 
@@ -91,10 +90,7 @@ def serve_tags(request: Request, tag: str = "") -> HTMLResponse:
             "chosen_hex": chosen[name] if is_hex_colour(chosen.get(name, "")) else "",
             "derived_hex": TAG_COLOUR_VALUES[colour_of(name, {})]["light"].lower(),
             "colour_own": words.TAG_COLOUR_OWN,
-            "colour_choices": (
-                ("auto", words.TAG_COLOUR_AUTOMATIC),
-                *((one, words.TAG_COLOUR_NAMES[one]) for one in TAG_COLOURS),
-            ),
+            "colour_choices": _colour_choices(),
             "colour_label": words.TAG_COLOUR_LABEL,
             "colour_set": words.TAG_COLOUR_SET,
             "derived_colour": colour_of(name, {}),
@@ -104,10 +100,12 @@ def serve_tags(request: Request, tag: str = "") -> HTMLResponse:
 
 @router.get("/tags/add")
 def ask_for_tags(request: Request, link: str = "") -> HTMLResponse:
-    """The dialog that tags the passage or document `link` names."""
+    """The dialog that tags the passage or document `link` names, with the
+    tags in use to tick and the comment it already has (#739 E)."""
     context = existing_corpus()
     try:
         title = _title_of(link)
+        annotation = annotation_on(context, request_for(target_of(link)))
     except KennisError as error:
         return problem_page(request, error)
     return action_page(
@@ -117,20 +115,63 @@ def ask_for_tags(request: Request, link: str = "") -> HTMLResponse:
         {
             "link": link,
             "tagging": words.tagging(title),
-            "suggestions": tags_in_use(context),
+            "in_use": pane_tags(context),
+            "comment": "" if annotation is None else annotation.comment or "",
             "outcome": None,
+        },
+    )
+
+
+@router.get("/tags/check")
+def check_tag_names(request: Request, names: str = "", tags: str = "") -> HTMLResponse:
+    """What the names typed in a tag field would do (#739 E): each refused
+    by the engine's own rule with its reason, and the ones no tag carries
+    yet, offered a colour. `names` is the tag dialog's field and `tags`
+    the annotation dialogs'; the field sends its own value alone."""
+    in_use = {tag.name for tag in pane_tags(existing_corpus())}
+    refused: list[str] = []
+    new_names: list[str] = []
+    for part in (names or tags).split(","):
+        if not part.strip():
+            continue
+        try:
+            name = tag_name(part.strip())
+        except KennisError as error:
+            refused.append(str(error))
+            continue
+        if name not in in_use and name not in new_names:
+            new_names.append(name)
+    return TEMPLATES.TemplateResponse(
+        request,
+        "tag-check.html",
+        {
+            "refused": refused,
+            "new_names": new_names,
+            "derived": {name: colour_of(name, {}) for name in new_names},
+            "colours": _colour_choices(),
         },
     )
 
 
 @router.post("/tags/add")
 def add_tags(request: Request, form: PostedForm) -> Response:
+    """Tag the passage with what was ticked and typed, give it the
+    comment box's text, and colour any tag that was new (#739 E)."""
     link = str(form.get("link") or "")
+    context = existing_corpus()
     try:
-        names = split_tag_names(str(form.get("names") or ""))
+        names = names_posted(form, "names")
+        before = {tag.name for tag in pane_tags(context)}
+        comment = form.get("comment")
         tagged = change_tags(
-            existing_corpus(), [request_for(target_of(link))], names, remove=False
+            context,
+            [request_for(target_of(link))],
+            names,
+            remove=False,
+            comment=None if comment is None else str(comment),
         )
+        if not tagged.refused:
+            colour_new_tags(form, [name for name in names if name not in before])
     except KennisError as error:
         return _refused(request, str(error), error.resolution)
     if tagged.refused:
@@ -138,14 +179,24 @@ def add_tags(request: Request, form: PostedForm) -> Response:
         return _refused(request, refusal.message, refusal.resolution)
     if not from_htmx(request):
         return RedirectResponse(tag_href(names[0]), status_code=303)
+    (change,) = tagged.changes
     return TEMPLATES.TemplateResponse(
         request,
         "outcome.html",
         {
-            "outcome": _outcome(tagged),
+            "outcome": _outcome(tagged, None if comment is None else str(comment)),
             "state": "",
-            "redraws": _redraws(request, link) if tagged.changes[0].changed else [],
+            "redraws": _redraws(request, link)
+            if change.changed or change.commented
+            else [],
         },
+    )
+
+
+def _colour_choices() -> tuple[tuple[str, str], ...]:
+    return (
+        ("auto", words.TAG_COLOUR_AUTOMATIC),
+        *((one, words.TAG_COLOUR_NAMES[one]) for one in TAG_COLOURS),
     )
 
 
@@ -244,12 +295,16 @@ def _refused(request: Request, problem: str, resolution: str | None) -> Response
     return refused_a_post(request, problem, resolution=resolution)
 
 
-def _outcome(tagged: Tagged) -> ShownOutcome:
+def _outcome(tagged: Tagged, comment: str | None) -> ShownOutcome:
     (change,) = tagged.changes
     title = change.title or change.handle
     if change.changed:
         return ShownOutcome(
             message=words.tagged_with(title, change.changed), role="role-added"
+        )
+    if change.commented:
+        return ShownOutcome(
+            message=words.comment_saved_on(title, comment), role="role-added"
         )
     return ShownOutcome(
         message=words.already_tagged_with(title, change.unchanged),

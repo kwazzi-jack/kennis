@@ -53,6 +53,7 @@ from kennis.engine.literature.citekeys import derive_citekey, unique_citekey
 from kennis.engine.literature.metadata import (
     DOI_LOOKUP_SPACING_SECONDS,
     PaperMetadata,
+    UnknownToArxiv,
     lookup_arxiv_metadata,
     lookup_doi_metadata,
 )
@@ -104,6 +105,9 @@ class PackUpdate:
     # Papers left without a citekey, or whose lookup found nothing:
     # `corpus sync` derives one at add time, against each corpus.
     undescribed: tuple[str, ...] = ()
+    # Papers arXiv says it has no paper by (#723), by their key: declared,
+    # and no sync will find them.
+    unknown_to_arxiv: tuple[str, ...] = ()
 
 
 def update_pack(
@@ -155,7 +159,7 @@ def update_pack(
             resolution="uv tool upgrade kennis",
         )
 
-    described, undescribed = _described(
+    described, undescribed, unknown = _described(
         pack,
         events=events,
         arxiv=arxiv,
@@ -195,6 +199,7 @@ def update_pack(
             files=_counted(content) + len(shipped),
             unselected=len(unselected),
             undescribed=undescribed,
+            unknown_to_arxiv=unknown,
         )
 
     path.write_text(
@@ -209,6 +214,7 @@ def update_pack(
         unselected=len(unselected),
         described=named,
         undescribed=undescribed,
+        unknown_to_arxiv=unknown,
     )
 
 
@@ -221,7 +227,7 @@ def _described(
     events: EventSink | None,
     arxiv: httpx.Client | None,
     delay: float,
-) -> tuple[list[tuple[int, Fields]], tuple[str, ...]]:
+) -> tuple[list[tuple[int, Fields]], tuple[str, ...], tuple[str, ...]]:
     """The fields to write into each paper entry that gives no citekey, by
     its index in `corpus.literature`.
 
@@ -246,6 +252,7 @@ def _described(
     taken = {entry.citekey for entry in pack.corpus.literature if entry.citekey}
     described: list[tuple[int, Fields]] = []
     undescribed: list[str] = []
+    unknown: list[str] = []
     # In entry order, whatever order the answers came in: of two papers
     # deriving one citekey, the later entry is the one told apart.
     for index, entry in enumerate(pack.corpus.literature):
@@ -254,7 +261,11 @@ def _described(
         lacking = [name for name in _DESCRIBED if getattr(entry, name) is None]
         metadata: PaperMetadata | None = None
         if _owes_a_lookup(entry):
-            metadata = found[index]
+            answered = found[index]
+            if isinstance(answered, UnknownToArxiv):
+                unknown.append(entry.key)
+                continue
+            metadata = answered
             if metadata is None:
                 # Nothing written: a citekey made from the entry's title
                 # alone is not the one `corpus add` makes once the lookup
@@ -275,7 +286,7 @@ def _described(
                 ],
             )
         )
-    return described, tuple(undescribed)
+    return described, tuple(undescribed), tuple(unknown)
 
 
 def _looked_up(
@@ -284,7 +295,7 @@ def _looked_up(
     events: EventSink | None,
     arxiv: httpx.Client | None,
     delay: float,
-) -> dict[int, PaperMetadata | None]:
+) -> dict[int, PaperMetadata | UnknownToArxiv | None]:
     """What arXiv and doi.org say of each entry owing a lookup, by its index.
 
     The DOIs are asked one at a time, `DOI_LOOKUP_SPACING_SECONDS` apart:
@@ -304,7 +315,7 @@ def _looked_up(
     looked = 0
 
     def advance(
-        pair: tuple[int, LiteratureEntry], answer: PaperMetadata | None
+        pair: tuple[int, LiteratureEntry], answer: PaperMetadata | UnknownToArxiv | None
     ) -> None:
         nonlocal looked
         looked += 1
@@ -314,7 +325,11 @@ def _looked_up(
                 ItemFinished(
                     operation=DESCRIBING,
                     item=f"{paper.kind}:{paper.value}",
-                    outcome=Outcome.SKIPPED if answer is None else Outcome.CHANGED,
+                    outcome=(
+                        Outcome.CHANGED
+                        if isinstance(answer, PaperMetadata)
+                        else Outcome.SKIPPED
+                    ),
                 )
             )
             events.emit(
@@ -323,9 +338,15 @@ def _looked_up(
 
     dois = [pair for pair in owed if pair[1].paper.kind == "doi"]
     papers = [pair for pair in owed if pair[1].paper.kind == "arxiv"]
+
+    def doi_answer(
+        pair: tuple[int, LiteratureEntry],
+    ) -> PaperMetadata | UnknownToArxiv | None:
+        return lookup_doi_metadata(pair[1].paper.value, client=arxiv)
+
     answers = fetched_in_parallel(
         dois,
-        lambda pair: lookup_doi_metadata(pair[1].paper.value, client=arxiv),
+        doi_answer,
         workers=1,
         spacing=DOI_LOOKUP_SPACING_SECONDS,
         on_fetched=advance,

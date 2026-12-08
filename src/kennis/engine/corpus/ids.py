@@ -105,7 +105,11 @@ def mint_id(taken: set[str]) -> str:
 
 
 def natural_key_for_literature(
-    *, arxiv_id: str | None, doi: str | None, bibcode: str | None
+    *,
+    arxiv_id: str | None,
+    doi: str | None,
+    bibcode: str | None,
+    local: str | None = None,
 ) -> str | None:
     """The one identifier of a paper that decides its surrogate identifier.
 
@@ -121,6 +125,10 @@ def natural_key_for_literature(
         return f"doi:{doi}"
     if bibcode:
         return f"bibcode:{bibcode}"
+    # Last: a name the reader gave is for a paper that has none of the
+    # three (#727), and one of them found later is recorded beside it.
+    if local:
+        return f"local:{local}"
     return None
 
 

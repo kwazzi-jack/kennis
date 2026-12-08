@@ -229,6 +229,12 @@ class InputError(KennisError):
     default_resolution = "kennis corpus add --help"
 
 
+class FigureHostNotTrusted(InputError):
+    """A figure held at a site the reader has not named in
+    `figures.trusted_hosts`. Its own class so the MCP server can ask the
+    user, rather than read the message to learn why (#746)."""
+
+
 class SourceUnreadable(KennisError):
     """A source exists but its bytes could not be obtained.
 
@@ -266,6 +272,12 @@ class ConversionFailed(KennisError):
 
     default_message = "a document could not be converted"
     default_resolution = "kennis corpus add --help"
+
+
+class GraphicsCardFailed(ConversionFailed):
+    """A converter run that failed on the graphics card and produced
+    nothing. Its own class so a refusal can offer the same add on the CPU
+    (#696, #745) without reading the converter's sentence."""
 
 
 class ConverterRefused(ConversionFailed):

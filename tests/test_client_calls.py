@@ -242,6 +242,10 @@ def test_a_second_interrupt_detaches_and_names_the_job(scripted: ScriptedService
 
     assert "a-job" in str(detached.value.resolution)
     assert scripted.cancels == 1
+    # Trial 15.5 (#717): it said the task goes on, which it does not once
+    # the cancel has been asked.
+    assert "goes on" not in detached.value.message
+    assert "asked to cancel" in detached.value.message
 
 
 def test_a_task_that_finished_first_is_reported_as_finished(

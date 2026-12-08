@@ -1,4 +1,4 @@
-{# What these hits are for. It rides inside `#hits`, which is what
+{% from "menu.html" import menu %}{# What these hits are for. It rides inside `#hits`, which is what
    htmx replaces, so every swap restates it; `searching.js` compares
    it with the form to decide whether the page is up to date. A
    marker outside the swapped region would keep saying whatever it
@@ -77,33 +77,38 @@
 <ol class="results">
 {% for hit in group.hits %}
   <li class="hit" data-collection="{{ group.collection }}"{% if hit.tags %} {{ tag_paint(hit.tags[0].colour) }}{% endif %}>
-    {# The bookmark tab on the card's edge (#627): what can be done with
-       this passage. Shown on hover and while anything in it has focus, so
-       a pointer, a keyboard and a tap all reach it, with no script. A
-       tagged passage's tab wears its first tag's colour. #}
     {% set tag_this = "/tags/add?link=" ~ (hit.link | urlencode) %}
     {% set cite_this = (hit.link | urlencode) %}
-    <div class="bookmark">
-      <button type="button" class="bookmark-tab" aria-label="{{ passage_actions }}" title="{{ passage_actions }}"{% if hit.tags %} data-tagged{% endif %}>{{ icon("bookmark") }}</button>
-      <div class="menu-items bookmark-items">
-        <a class="item" href="{{ hit.href }}">{{ icon("arrow-up-right") }}<span>{{ open_at_passage }}</span></a>
-        {% if hit.edit_href %}
-        {# A comment hit is an annotation already: it is edited, not tagged
-           or cited (#50). #}
-        <a class="item" href="{{ hit.edit_href }}" hx-get="{{ hit.edit_href }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("pencil") }}<span>{{ edit_this_annotation }}</span></a>
-        {% else %}
-        <a class="item" href="{{ tag_this }}" hx-get="{{ tag_this }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("tag") }}<span>{{ tag_passage }}</span></a>
-        {# No preview and no page (Brian): a click copies, the label says
-           so; drawn only where the clipboard can be reached. #}
-        <button type="button" class="item copy-citation" data-text="/cite/text?link={{ cite_this }}" data-copied="{{ copied_citation }}">{{ icon("quote") }}<span>{{ copy_passage }}</span></button>
-        {% endif %}
-      </div>
-    </div>
     {# The card's head (Brian, 2026-10-12): the document and the section,
        then how well it matched and its handle, in a band over the
        passage it quotes. Title first, so a card says what it is before
        how well it matched (the visual review, F4). #}
-    <div class="hit-head">
+    {# What can be done with this passage (#739, C2): Open and Cite, or
+       Edit for a comment, shown in the head; the rest in the one menu,
+       which a right-click on the head opens too. The passage itself keeps
+       the browser's own menu, for copying and looking a word up. #}
+    <div class="hit-head" data-menu-host>
+      <div class="hit-actions">
+        <a class="ghost" href="{{ hit.href }}" aria-label="{{ open_at_passage }}" title="{{ open_at_passage }}">{{ icon("arrow-up-right") }}</a>
+        {% if hit.edit_href %}
+        <a class="ghost" href="{{ hit.edit_href }}" hx-get="{{ hit.edit_href }}" hx-target="#dialog" hx-swap="innerHTML" aria-label="{{ edit_this_annotation }}" title="{{ edit_this_annotation }}">{{ icon("pencil") }}</a>
+        {% else %}
+        {# No preview and no page (Brian): a click copies, and the button
+           says so; drawn only where the clipboard can be reached. #}
+        <button type="button" class="ghost copy-citation" data-text="/cite/text?link={{ cite_this }}" data-copied="{{ copied_citation }}" aria-label="{{ copy_passage }}">{{ icon("quote") }}</button>
+        {% endif %}
+        {% call menu(passage_actions, hit.title) %}
+        <a class="item" role="menuitem" href="{{ hit.href }}">{{ icon("arrow-up-right") }}<span>{{ open_at_passage }}</span></a>
+        {% if hit.edit_href %}
+        {# A comment hit is an annotation already: it is edited, not tagged
+           or cited (#50). #}
+        <a class="item" role="menuitem" href="{{ hit.edit_href }}" hx-get="{{ hit.edit_href }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("pencil") }}<span>{{ edit_this_annotation }}</span></a>
+        {% else %}
+        <a class="item" role="menuitem" href="{{ tag_this }}" hx-get="{{ tag_this }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("tag") }}<span>{{ tag_passage }}</span></a>
+        <button type="button" class="item copy-citation" role="menuitem" data-text="/cite/text?link={{ cite_this }}" data-copied="{{ copied_citation }}">{{ icon("quote") }}<span>{{ copy_passage }}</span></button>
+        {% endif %}
+        {% endcall %}
+      </div>
       <p class="heading"><a class="title" href="{{ hit.href }}">{{ hit.title }}</a></p>
       {# The tags on this passage, and on its whole document (#627). #}
       {# Drawn when empty too, hidden, so a tag added from this card has

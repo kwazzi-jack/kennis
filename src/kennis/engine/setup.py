@@ -137,6 +137,8 @@ _ALSO_OFFERED: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     ("retrieval.context_method", ()),
     ("retrieval.scores", ()),
     ("retrieval.default_collections", ()),
+    ("retrieval.index_memory", ()),
+    ("retrieval.adaptive_minutes", (("retrieval.index_memory", "adaptive"),)),
     ("corpus.keep_original", ()),
     ("corpus.default_group", ()),
     ("conversion.repair_ligatures", (("conversion.backend", "mineru"),)),

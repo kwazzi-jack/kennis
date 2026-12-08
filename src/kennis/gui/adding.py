@@ -28,6 +28,7 @@ from urllib.parse import quote
 
 from kennis.engine.corpus.preview import LineCheck, PaperPreview, SitePreview
 from kennis.engine.corpus.schema import COLLECTION_NAMES
+from kennis.engine.literature.entry_types import BIBLATEX_TYPES
 from kennis.engine.literature.names import split_names, unbraced
 from kennis.engine.typed import without_quotes
 from kennis.gui import words
@@ -72,8 +73,9 @@ _TARGET: Final = re.compile(r"identifiers|lines-[0-9]{1,3}|backup\.folder|path|f
 # How many blocks the group tab draws before "Another group" is used.
 FIRST_BLOCKS: Final[tuple[int, ...]] = (1, 2)
 
-# `flag` is a checkbox: on or off, for one add.
-type Widget = Literal["text", "number", "choice", "ways", "flag"]
+# `flag` is a checkbox: on or off, for one add. `select` is a dropdown, for
+# a value always in force whose options are words (the controls rule).
+type Widget = Literal["text", "number", "choice", "ways", "flag", "select"]
 type Upload = Literal["file", "both"]
 
 
@@ -133,6 +135,11 @@ class ShownField:
     upload: Upload | None = None
     preview: str | None = None
     choices: tuple[ShownChoice, ...] = ()
+    # A dropdown's options in two groups, each under its heading: `choices`
+    # under `choices_heading`, then `more_choices` under `more_heading`.
+    choices_heading: str = ""
+    more_choices: tuple[ShownChoice, ...] = ()
+    more_heading: str = ""
     when: str | None = None
     # What the field holds when it is drawn: empty, unless the reader
     # opened the dialog from a place in the tree (11f).
@@ -152,10 +159,42 @@ def filled(fields: Sequence[ShownField], given: Mapping[str, str]) -> list[Shown
     ]
 
 
-def add_fields(kind: str, *, default_group: str | None) -> list[ShownField]:
-    """The fields one tab shows, in the order it shows them."""
+def _entry_type_field() -> ShownField:
+    """A paper's entry type, as `corpus add --entry-type` takes it (#728):
+    biblatex's types, the common ones first, and empty for whatever the
+    paper's source says."""
+    others = sorted(BIBLATEX_TYPES - frozenset(words.COMMON_ENTRY_TYPES))
+    return ShownField(
+        name="entry_type",
+        label=words.FIELD_LABELS["entry_type"],
+        required=False,
+        widget="select",
+        empty=words.EMPTY_MEANS["entry_type"],
+        choices=tuple(ShownChoice(name, name) for name in words.COMMON_ENTRY_TYPES),
+        choices_heading=words.ENTRY_TYPES_COMMON,
+        more_choices=tuple(ShownChoice(name, name) for name in others),
+        more_heading=words.ENTRY_TYPES_OTHER,
+    )
+
+
+def add_fields(
+    kind: str, *, default_group: str | None, keep_original: bool = False
+) -> list[ShownField]:
+    """The fields one tab shows, in the order it shows them.
+
+    `keep_original` is the setting, which the box is drawn from: the box
+    is one add's choice, as `corpus add --keep-original` is (#718).
+    """
     labels = words.FIELD_LABELS
     empty = words.EMPTY_MEANS
+    keep = ShownField(
+        name="keep_original",
+        label=labels["keep_original"],
+        required=False,
+        widget="flag",
+        empty=empty["keep_original"],
+        value="on" if keep_original else "",
+    )
     group = ShownField(
         name="group",
         label=labels["group"],
@@ -214,7 +253,9 @@ def add_fields(kind: str, *, default_group: str | None) -> list[ShownField]:
                 empty=empty["citekey"],
                 preview="/add/preview/paper",
             ),
+            _entry_type_field(),
             group,
+            keep,
         ]
     if kind == "site":
         return [
@@ -293,6 +334,7 @@ def add_fields(kind: str, *, default_group: str | None) -> list[ShownField]:
             required=False,
             empty=empty["file_version"],
         ),
+        keep,
     ]
 
 
@@ -376,6 +418,12 @@ def shown_paper_preview(
         return []
     if preview.is_file:
         return [ShownLine(words.PREVIEW_FILE)]
+    if preview.local_refused is not None:
+        return [ShownLine(preview.local_refused, "role-warning")]
+    if preview.local_name is not None:
+        if preview.refusal is not None:
+            return [ShownLine(refusal_fact(preview.refusal), "role-warning")]
+        return [ShownLine(words.previewed_local(preview.local_name))]
     if preview.recognised is None:
         if preview.is_address:
             return [ShownLine(words.PREVIEW_ADDRESS)]

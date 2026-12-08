@@ -42,17 +42,18 @@ EXPECTED_MENU = [
     "Copy into my notes",
     "Move to group",
     "Add here",
-    "Index this collection",
     "Remove",
 ]
 EXPECTED_DOCS_MENU = [
     "Open",
     "Copy into my notes",
     "Add here",
-    "Index this collection",
     "Remove",
 ]
+# Indexing acts on the collection, so it is offered where the collection
+# is the thing the menu is for, never on a document (#739).
 EXPECTED_GROUP_MENU = ["Add here", "Index this collection"]
+EXPECTED_COLLECTION_MENU = ["Add here", "Index this collection"]
 # And the letter for each state, which is what the reader learns to read.
 EXPECTED_LETTERS = {"unindexed": "U", "changed": "M", "unreadable": "!"}
 
@@ -404,9 +405,53 @@ def test_the_words_of_the_menu_are_the_ones_written_down():
         words.MENU_COPY,
         words.MENU_MOVE,
         words.MENU_ADD_HERE,
-        words.MENU_INDEX,
         words.MENU_REMOVE,
     ] == EXPECTED_MENU
+    assert [words.MENU_ADD_HERE, words.MENU_INDEX] == EXPECTED_GROUP_MENU
+
+
+def menu_head(row: Tag) -> str:
+    head = own_menu(row).select_one(".menu-items > .menu-head")
+    assert isinstance(head, Tag), row
+    return head.get_text(strip=True)
+
+
+def test_each_menu_names_what_it_acts_on(client: TestClient, states: dict[str, str]):
+    """A1 (#739): a menu opened by right-click may be far from its row's
+    name, so its first line says which document or group it is for."""
+    tree = tree_of(client)
+
+    assert menu_head(row_of(tree, states["quiet"])) == "Quiet"
+    assert menu_head(group_of(tree, "botany")) == "botany"
+
+
+def test_the_entries_are_a_menu_to_assistive_technology(
+    client: TestClient, states: dict[str, str]
+):
+    items = own_menu(row_of(tree_of(client), states["quiet"])).select_one(".menu-items")
+    assert isinstance(items, Tag)
+    assert items.get("role") == "menu"
+    assert all(item.get("role") == "menuitem" for item in items.select(".item"))
+
+
+def collection_menu(page: BeautifulSoup, collection: str) -> Tag:
+    row = page.find("li", attrs={"data-collection": collection})
+    assert isinstance(row, Tag), collection
+    return own_menu(row)
+
+
+def test_a_collection_has_a_menu_of_its_own(client: TestClient, states: dict[str, str]):
+    """Where "Index this collection" went when it left a document's menu."""
+    page = BeautifulSoup(client.get("/").text, "html.parser")
+    menu = collection_menu(page, "notes")
+
+    labels = [item.get_text(strip=True) for item in menu.select(".item")]
+    assert labels == EXPECTED_COLLECTION_MENU
+    head = menu.select_one(".menu-head")
+    assert isinstance(head, Tag) and head.get_text(strip=True) == "notes"
+    index = menu.find("form", class_="index")
+    assert isinstance(index, Tag)
+    assert sent_by(index) == {"collection": "notes"}
 
 
 def a_docs_page(project: str, page: str) -> str:
@@ -433,7 +478,7 @@ def test_a_docs_page_is_not_offered_a_move(client: TestClient, corpus: Path):
     tree = tree_of(client, "docs")
 
     assert menu_labels(row_of(tree, identifier)) == EXPECTED_DOCS_MENU
-    assert tree.find("form", class_="move") is None
+    assert tree.find("a", class_="move") is None
 
 
 def test_the_menu_button_is_named_and_reachable_by_keyboard(
@@ -449,9 +494,19 @@ def test_the_menu_button_is_named_and_reachable_by_keyboard(
     assert button["aria-label"] == words.menu_for("Quiet")
 
 
-def move_form(row: Tag) -> Tag:
-    form = own_menu(row).find("form", class_="move")
-    assert isinstance(form, Tag), row
+def move_entry(row: Tag) -> Tag:
+    entry = own_menu(row).find("a", class_="move")
+    assert isinstance(entry, Tag), row
+    return entry
+
+
+def move_form(client: TestClient, row: Tag) -> Tag:
+    """The dialog the menu's entry opens, and its form (#739: no form
+    inside a menu; an entry needing input opens a dialog)."""
+    answer = client.get(str(move_entry(row)["href"]), headers=HTMX)
+    assert answer.status_code == 200, answer.text
+    form = BeautifulSoup(answer.text, "html.parser").find("form", class_="move")
+    assert isinstance(form, Tag), answer.text
     return form
 
 
@@ -510,7 +565,7 @@ def test_moving_as_drawn_refiles_the_document_and_redraws_the_branch(
     client: TestClient, states: dict[str, str]
 ):
     """The form the menu drew, sent where it says, with a group typed in."""
-    form = move_form(row_of(tree_of(client), states["quiet"]))
+    form = move_form(client, row_of(tree_of(client), states["quiet"]))
     sent = sent_by(form)
     sent["group"] = "botany"
     head = existing_corpus().corpus_root
@@ -524,15 +579,52 @@ def test_moving_as_drawn_refiles_the_document_and_redraws_the_branch(
     assert "move" in CliRunner().invoke(main, ["corpus", "history"]).output
 
 
-def test_the_move_form_targets_its_branch_and_works_without_a_script(
+def test_the_move_entry_opens_its_dialog_and_works_without_a_script(
     client: TestClient, states: dict[str, str]
 ):
-    form = move_form(row_of(tree_of(client), states["quiet"]))
+    entry = move_entry(row_of(tree_of(client), states["quiet"]))
+
+    assert entry["hx-get"] == entry["href"]
+    assert entry["hx-target"] == "#dialog"
+    assert client.get(str(entry["href"])).status_code == 200
+
+
+def test_the_move_form_redraws_its_branch_from_the_dialog(
+    client: TestClient, states: dict[str, str]
+):
+    """The dialog is outside the pane, so it names the branch by id."""
+    form = move_form(client, row_of(tree_of(client), states["quiet"]))
 
     assert form["action"] == form["hx-post"] == "/move"
     assert form["method"] == "post"
-    assert form["hx-target"] == "closest .branch"
+    assert form["hx-target"] == "#pane-branch-notes"
+    assert form["hx-swap"] == "outerHTML"
     assert sorted(sent_by(form)) == ["collection", "document", "group"]
+
+
+def test_the_move_dialog_names_the_document_and_offers_the_groups(
+    client: TestClient, states: dict[str, str]
+):
+    answer = client.get(
+        "/move", params={"collection": "notes", "document": states["quiet"]}
+    )
+    page = BeautifulSoup(answer.text, "html.parser")
+
+    assert "Quiet" in page.get_text()
+    group = page.find("input", attrs={"name": "group"})
+    assert isinstance(group, Tag)
+    offered = page.find("datalist", id=str(group["list"]))
+    assert isinstance(offered, Tag)
+    assert [str(option["value"]) for option in offered.find_all("option")] == ["botany"]
+
+
+def test_the_move_dialog_refuses_what_is_not_there(
+    client: TestClient, states: dict[str, str]
+):
+    answer = client.get("/move", params={"collection": "notes", "document": "absent"})
+
+    assert "absent" in answer.text
+    assert BeautifulSoup(answer.text, "html.parser").find("form", class_="move") is None
 
 
 def test_a_move_to_the_top_level_is_an_empty_group(
@@ -623,12 +715,14 @@ def test_a_refused_move_without_a_script_is_a_page(
 def test_the_groups_held_are_offered_to_type_into(
     client: TestClient, states: dict[str, str]
 ):
-    tree = tree_of(client)
-    field = move_form(row_of(tree, states["quiet"])).find(
-        "input", attrs={"name": "group"}
+    answer = client.get(
+        str(move_entry(row_of(tree_of(client), states["quiet"]))["href"]),
+        headers=HTMX,
     )
+    dialog = BeautifulSoup(answer.text, "html.parser")
+    field = dialog.find("input", attrs={"name": "group"})
     assert isinstance(field, Tag)
-    offered = tree.find("datalist", id=str(field["list"]))
+    offered = dialog.find("datalist", id=str(field["list"]))
 
     assert isinstance(offered, Tag)
     assert [option["value"] for option in offered.find_all("option")] == ["botany"]
@@ -687,9 +781,7 @@ def test_an_unoffered_collection_fills_in_nothing(client: TestClient, corpus: Pa
 def test_index_this_collection_posts_the_collection(
     client: TestClient, states: dict[str, str]
 ):
-    form = own_menu(row_of(tree_of(client), states["quiet"])).find(
-        "form", class_="index"
-    )
+    form = own_menu(group_of(tree_of(client), "botany")).find("form", class_="index")
 
     assert isinstance(form, Tag)
     assert form["hx-post"] == form["action"] == "/index"
@@ -816,8 +908,12 @@ def test_add_here_on_a_group_inside_a_group_names_the_whole_path(
 def test_every_level_is_offered_to_move_into(
     client: TestClient, nested: dict[str, str]
 ):
-    tree = tree_of(client)
-    offered = tree.find("datalist", id="groups-notes")
+    answer = client.get(
+        "/move", params={"collection": "notes", "document": nested["top"]}
+    )
+    offered = BeautifulSoup(answer.text, "html.parser").find(
+        "datalist", id="move-groups"
+    )
 
     assert isinstance(offered, Tag)
     assert [option["value"] for option in offered.find_all("option")] == [

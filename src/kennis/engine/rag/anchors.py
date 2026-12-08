@@ -100,7 +100,9 @@ def _anchor_vectors(model: ModelBinding, embedder: Embedder | None) -> np.ndarra
         held = _VECTORS.get(key)
     if held is not None:
         return held
-    vectors = embed_texts(model, list(ANCHOR_QUESTIONS), embedder=embedder)
+    vectors = embed_texts(
+        model, list(ANCHOR_QUESTIONS), embedder=embedder, role="query"
+    )
     with _LOCK:
         _VECTORS[key] = vectors
     return vectors

@@ -112,6 +112,7 @@ class KeptConversions:
                 **batch.stamps,
             },
             failure_reason=batch.failure_reason,
+            graphics_fault=batch.graphics_fault,
             cost_cents=batch.cost_cents,
             kept_at={path: kept_at[path] for path in kept},
             repairs={

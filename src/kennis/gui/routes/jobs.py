@@ -26,6 +26,7 @@ from kennis.engine.context.deleting import BundleDeletion
 from kennis.engine.context.reset import BundleReset
 from kennis.engine.context.sync import BundleSync
 from kennis.engine.corpus.add import AddReport
+from kennis.engine.corpus.document import Document
 from kennis.engine.corpus.schema import COLLECTION_NAMES
 from kennis.engine.corpus.sync import CorpusSync
 from kennis.engine.errors import (
@@ -35,11 +36,12 @@ from kennis.engine.errors import (
     UnknownCollection,
 )
 from kennis.engine.events import EventSink
-from kennis.engine.history.history import read_history, removed_in
+from kennis.engine.history.history import RestoredDocument, read_history, removed_in
 from kennis.engine.history.outofband import OutOfBandChange
 from kennis.engine.history.repository import Repository
 from kennis.engine.pack.installed import PackRemoval
 from kennis.engine.pack.store import PackInstall
+from kennis.engine.remember import RememberReport
 from kennis.engine.typed import without_quotes
 from kennis.gui import words
 from kennis.gui.pages import (
@@ -70,12 +72,18 @@ from kennis.gui.stream import as_stream, sent_event
 from kennis.operations import (
     BundleIndexBuild,
     IndexBuild,
+    ReturnedCorpus,
     build_indexes,
     install_a_pack,
     synchronise_corpus,
 )
 from kennis.protocol.progress import Queued
-from kennis.render.words import JOB_KINDS, describe_change, waiting_for
+from kennis.render.words import (
+    JOB_KINDS,
+    describe_change,
+    describe_returned,
+    waiting_for,
+)
 from kennis.service.jobs import (
     CORPUS_LANE,
     INDEX_LANE,
@@ -117,6 +125,9 @@ def _shown_result(job: Job) -> ShownJob:
     error.
     """
     report = job.result
+    changed = _one_change(job)
+    if changed is not None:
+        return changed
     if not isinstance(report, JobReport):
         # A job started without `started` - nothing in the window does.
         return ShownJob(headline=words.NOTHING_TO_SHOW, role="role-muted")
@@ -145,22 +156,59 @@ def _shown_result(job: Job) -> ShownJob:
             assert_never(report)
 
 
+def _one_change(job: Job) -> ShownJob | None:
+    """A removal, a move, a copy, a putting back or a return, run from here,
+    a terminal or an agent: each answers what it changed, and each fell to
+    "nothing to report" (trial 10.8, #726). None for any other job.
+
+    The kind chooses the verb, since a removal, a move and a copy all
+    answer the `Document` they changed.
+    """
+    report = job.result
+    match report:
+        case Document() if job.kind in words.ONE_DOCUMENT_CHANGES:
+            verb = words.ONE_DOCUMENT_CHANGES[job.kind]
+            return ShownJob(headline=f"{verb} {report.frontmatter.title}")
+        case RestoredDocument():
+            title = Path(report.path).stem
+            return ShownJob(headline=words.put_back(title))
+        case RememberReport():
+            return ShownJob(headline=words.saved_note(report.title))
+        case ReturnedCorpus():
+            return ShownJob(
+                headline="Returned "
+                + describe_returned(
+                    report.commit,
+                    added=report.added,
+                    removed=report.removed,
+                    changed=report.changed,
+                )
+            )
+        case _:
+            return None
+
+
 @dataclass(frozen=True, slots=True)
 class ActivityRow:
-    """One job as the Activity page lists it."""
+    """One job as the Activity page lists it. `outcome` is a finished
+    job's headline, so the list says what each did and not only its kind
+    (trial 10.9, #726); empty while it runs or once it failed."""
 
     job_id: str
     kind: str
     state: str
     started: str
+    outcome: str = ""
 
 
 def _activity_row(job: Job) -> ActivityRow:
+    finished = job.done.is_set() and not job.failed
     return ActivityRow(
         job_id=job.id,
         kind=JOB_KINDS.get(job.kind, job.kind),
         state=job_state(job),
         started=time.strftime("%H:%M", time.localtime(job.started_wall)),
+        outcome=_shown_result(job).headline if finished else "",
     )
 
 

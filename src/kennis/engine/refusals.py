@@ -137,6 +137,9 @@ class NoPublisherText:
     # Offered rather than fetched: it may differ from the published paper
     # the identifier names, so whether it will do is the reader's call.
     accepted_manuscript: str | None = None
+    # Why Unpaywall, asked, gave no answer; then it is not known whether it
+    # has an open copy (#721).
+    unpaywall_unanswered: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +155,9 @@ class NoArxivText:
     named: str
     arxiv_id: str
     declined: str | None = None
+    # Neither source answered at all, so whether arXiv has a rendering is
+    # not known: offline, or arXiv down (#721).
+    unreached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,12 +186,18 @@ class BibliographyIncomplete:
 class NothingConverted:
     """A file the converter read and produced no markdown from.
 
-    `problem` is the converter's own account where it gave one.
+    `problem` is the converter's own account where it gave one. When the
+    run failed on the graphics card, the same add on the CPU is offered
+    (#696, #745): `path`, `collection` and `group` are what that add needs.
     """
 
     code: ClassVar[str] = "nothing-converted"
     name: str
     problem: str | None = None
+    path: str = ""
+    collection: str = ""
+    group: str = ""
+    on_graphics_card: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +278,35 @@ class ShippedTwice:
 
 
 @dataclass(frozen=True, slots=True)
+class UnknownPaper:
+    """An arXiv identifier arXiv has no paper by: its abs page answered 404
+    (trial 12.6, #723). `named` is what was given, `arxiv_id` the
+    identifier asked about."""
+
+    code: ClassVar[str] = "unknown-paper"
+    named: str
+    arxiv_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class SiteUnreached:
+    """A documentation site whose start page gave nothing, so a crawl from
+    it could find nothing (#721).
+
+    One of three, and the others are None: `moved_to`, the address on
+    another site the start page redirects to, which a crawl does not
+    follow; `status`, the error the site answered; or `problem`, the
+    request's own words for a host that was not reached at all.
+    """
+
+    code: ClassVar[str] = "site-unreached"
+    address: str
+    moved_to: str | None = None
+    status: int | None = None
+    problem: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class NotPortable:
     """A file `pack add` would ship at `path`, relative to the pack file,
     that Windows cannot hold, for the reason in `problem` (#573). `named`
@@ -303,6 +344,8 @@ type Refusal = (
     | NameTaken
     | ShippedTwice
     | NotPortable
+    | SiteUnreached
+    | UnknownPaper
 )
 
 
@@ -343,7 +386,9 @@ __all__ = [
     "SamePage",
     "SamePaper",
     "ShippedTwice",
+    "SiteUnreached",
     "SymlinkSkipped",
+    "UnknownPaper",
     "UnsupportedFormat",
     "wanted_paper",
 ]

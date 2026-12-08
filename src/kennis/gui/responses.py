@@ -41,6 +41,7 @@ from kennis.gui.layout import SIZES, sizes_of
 from kennis.gui.outcomes import ShownOutcome
 from kennis.gui.pages import (
     ShownVersionProject,
+    add_here_address,
     shown_version_choices,
 )
 from kennis.gui.pane import Pane, pane_now, present_projects
@@ -218,6 +219,9 @@ TEMPLATES.env.globals.update(
         "welcome": words.WELCOME,
         "welcome_tip": words.WELCOME_TIP,
         "welcome_actions": words.WELCOME_ACTIONS,
+        "recents_empty_heading": words.RECENTS_EMPTY_HEADING,
+        "recents_empty": words.RECENTS_EMPTY,
+        "recents_empty_actions": words.RECENTS_EMPTY_ACTIONS,
         "progress_label": words.PROGRESS_LABEL,
         "note_text_label": words.NOTE_TEXT_LABEL,
         "title_label": words.TITLE_LABEL,
@@ -271,6 +275,11 @@ TEMPLATES.env.globals.update(
         "tag_names_label": words.TAG_NAMES_LABEL,
         "tag_names_hint": words.TAG_NAMES_HINT,
         "tag_names_help": words.TAG_NAMES_HELP,
+        "tags_in_use_label": words.TAGS_IN_USE,
+        "tag_count_title": words.TAG_COUNT_TITLE,
+        "no_tag_matches": words.NO_TAG_MATCHES,
+        "new_tags_label": words.NEW_TAGS,
+        "new_tag_colour_label": words.NEW_TAG_COLOUR,
         "tagged_passage_label": words.TAGGED_PASSAGE,
         "search_within_tag": words.SEARCH_WITHIN_TAG,
         "no_tags": words.NO_TAGS,
@@ -287,6 +296,7 @@ TEMPLATES.env.globals.update(
         # a selection offers.
         "annotations_heading": words.ANNOTATIONS_HEADING,
         "annotate_selection": words.ANNOTATE_SELECTION,
+        "selection_actions": words.SELECTION_ACTIONS,
         "no_annotations": words.NO_ANNOTATIONS,
         "comment_label": words.COMMENT_LABEL,
         "comment_hint": words.COMMENT_HINT,
@@ -347,6 +357,15 @@ TEMPLATES.env.globals.update(
         "also_held": words.ALSO_HELD,
         "make_current": words.MAKE_CURRENT,
         "menu_remove_version": words.MENU_REMOVE_VERSION,
+        # The menus' words (#739): the pane's collection menu is drawn by
+        # every page, the tree's by its own route.
+        "menu_open": words.MENU_OPEN,
+        "menu_copy": words.MENU_COPY,
+        "menu_move": words.MENU_MOVE,
+        "menu_add_here": words.MENU_ADD_HERE,
+        "menu_index": words.MENU_INDEX,
+        "menu_remove": words.MENU_REMOVE,
+        "add_here_address": add_here_address,
         # The Add dialog's words, global because its fragments - a
         # preview, a block, a chooser - are drawn by routes of their own.
         "add_tabs_label": words.ADD_TABS_LABEL,

@@ -27,7 +27,7 @@ from kennis.engine.context.projects import known_projects
 from kennis.engine.errors import KennisError, ProjectListUnreadable
 from kennis.engine.history.history import HistoryEntry
 from kennis.gui.tagged import ShownTag, pane_tags
-from kennis.holdings import Holding, holdings, installed_packs, last_change
+from kennis.holdings import Holding, holdings, installed_pack_count, last_change
 
 type PaneState = Literal["empty", "none", "behind", "current"]
 
@@ -112,14 +112,24 @@ def waiting_in(holding: Holding) -> int:
 
 
 def pane_now(request: Request) -> Pane:
-    """The pane as it is at this request."""
+    """The pane as it is at this request, computed once for it: the frame
+    and a page's own body both ask (#749)."""
+    drawn = getattr(request.state, "pane", None)
+    if isinstance(drawn, Pane):
+        return drawn
+    pane = _pane_of(request)
+    request.state.pane = pane
+    return pane
+
+
+def _pane_of(request: Request) -> Pane:
     del request
     projects = present_projects()
     missing = missing_projects()
     try:
         context = existing_corpus()
         held = holdings(context)
-        packs = len(installed_packs(context))
+        packs = installed_pack_count(context)
         newest = last_change(context)
     except KennisError:
         return Pane(collections=(), projects=projects, readable=False, missing=missing)

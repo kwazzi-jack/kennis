@@ -35,7 +35,7 @@ from kennis.engine.errors import DocumentNotFound, InputError
 from kennis.engine.events import Outcome
 from kennis.figures import MAX_FIGURE_BYTES, figure_of
 from kennis.mcp.server import build_server
-from kennis.mcp.tools.figure import figure
+from kennis.mcp.tools.figure import Decision, answered_figures
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR remote"
@@ -45,6 +45,8 @@ ARXIV = "https://arxiv.org/html/2409.19750v1/x1.png"
 ELSEWHERE = "https://example.org/figures/a.png"
 PLAIN = "http://arxiv.org/html/2409.19750v1/x2.png"
 UNLINKED = "https://arxiv.org/html/2409.19750v1/never-linked.png"
+# A figure arXiv's own HTML lacks, stored as the page itself (#738).
+LACKING = "https://arxiv.org/html/2409.19750v1"
 
 BODY = "\n\n".join(
     [
@@ -55,6 +57,7 @@ BODY = "\n\n".join(
         f"![]({ELSEWHERE})",
         f"![]({PLAIN})",
         f"A link that is not an image: [the paper]({UNLINKED}).",
+        f"![Refer to caption]({LACKING})  \nFigure 4. arXiv has no image.",
     ]
 )
 
@@ -85,7 +88,9 @@ def context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Context:
     monkeypatch.setenv("KENNIS_CORPUS_ROOT", str(tmp_path / "corpus"))
     monkeypatch.setenv("KENNIS_EMBEDDING_BACKEND", "none")
     assert CliRunner().invoke(main, ["corpus", "init"]).exit_code == 0
-    monkeypatch.setattr(adding, "default_converter", FigureConverter)
+    monkeypatch.setattr(
+        adding, "default_converter", lambda device=None: FigureConverter()
+    )
     courtesy.forget_hosts()
     return existing_corpus()
 
@@ -142,6 +147,15 @@ def answering(address: str, handler: Handler) -> None:
 
 def trust(monkeypatch: pytest.MonkeyPatch, hosts: str) -> None:
     monkeypatch.setenv("KENNIS_FIGURES_TRUSTED_HOSTS", hosts)
+
+
+def figures_unasked(document_id: str, names: list[str]) -> list[str | Image]:
+    """The tool's answer through a client that cannot ask the user."""
+
+    async def unaskable(host: str, address: str) -> Decision:
+        return Decision.UNASKABLE
+
+    return asyncio.run(answered_figures(document_id, names, unaskable))
 
 
 def fetched_images(asked: list[str]) -> list[str]:
@@ -250,6 +264,21 @@ def test_a_trusted_host_s_figure_is_fetched_and_answered(
     assert fetched_images(asked) == [ARXIV]
     # robots.txt is asked first, as for everything kennis fetches.
     assert asked[0] == "https://arxiv.org/robots.txt"
+
+
+def test_a_figure_arxiv_s_html_lacks_is_refused_without_asking(
+    context: Context, paper: Document, asked: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    """The address is arXiv's page, not an image: asking would fetch the
+    paper's HTML and tell arXiv which paper is read, for nothing (#738)."""
+    trust(monkeypatch, "arxiv.org")
+
+    with pytest.raises(InputError) as refused:
+        figure_of(context, paper.id, LACKING)
+
+    assert asked == []
+    assert "arXiv" in str(refused.value)
+    assert "no image" in str(refused.value)
 
 
 def test_plain_http_is_never_fetched_even_from_a_trusted_host(
@@ -366,7 +395,7 @@ def test_a_path_robots_txt_disallows_is_not_asked_for(
 def test_the_tool_answers_each_figure_as_a_line_and_an_image(
     context: Context, paper: Document, asked: list[str]
 ):
-    answered = figure(paper.id, [KEPT])
+    answered = figures_unasked(paper.id, [KEPT])
 
     assert len(answered) == 2
     line, image = answered
@@ -379,7 +408,7 @@ def test_the_tool_answers_each_figure_as_a_line_and_an_image(
 def test_one_figure_that_fails_does_not_cost_the_others(
     context: Context, paper: Document, asked: list[str]
 ):
-    answered = figure(paper.id, [GONE, KEPT, ARXIV])
+    answered = figures_unasked(paper.id, [GONE, KEPT, ARXIV])
 
     assert [type(part) for part in answered] == [str, str, Image, str]
     assert "not kept" in str(answered[0])
@@ -391,8 +420,8 @@ def test_one_figure_that_fails_does_not_cost_the_others(
 def test_the_tool_refuses_a_batch_it_would_answer_in_part(
     context: Context, paper: Document, asked: list[str]
 ):
-    assert figure(paper.id, []) == ["no figures named"]
-    (refusal,) = figure(paper.id, [KEPT] * 5)
+    assert figures_unasked(paper.id, []) == ["no figures named"]
+    (refusal,) = figures_unasked(paper.id, [KEPT] * 5)
     assert isinstance(refusal, str) and "at most 4" in refusal
 
 

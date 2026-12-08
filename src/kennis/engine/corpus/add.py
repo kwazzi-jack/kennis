@@ -47,6 +47,7 @@ from kennis.engine.corpus.collection import Collection
 from kennis.engine.corpus.conversions import KeptConversions, conversions_root
 from kennis.engine.corpus.converters import (
     Converter,
+    Device,
     ReusedConversion,
     default_converter,
 )
@@ -94,7 +95,7 @@ from kennis.engine.docs.fetch import (
     fetch_page_if_changed,
 )
 from kennis.engine.docs.http import USER_AGENT as DOCS_USER_AGENT
-from kennis.engine.docs.http import origin_of
+from kennis.engine.docs.http import OffSite, get_within, origin_of
 from kennis.engine.docs.sites import (
     DocsSite,
     project_name_from_url,
@@ -103,13 +104,14 @@ from kennis.engine.docs.sites import (
 from kennis.engine.docs.versions import (
     UNVERSIONED,
     checked_version,
-    make_current,
+    make_current_if_highest,
     project_versions,
     version_in_address,
 )
 from kennis.engine.errors import (
     ConversionFailed,
     ConverterRefused,
+    GraphicsCardFailed,
     InputError,
     KennisError,
 )
@@ -134,17 +136,20 @@ from kennis.engine.literature.citekeys import (
     literature_stem,
     unique_citekey,
 )
+from kennis.engine.literature.entry_types import ARXIV_ENTRY_TYPE, checked_entry_type
 from kennis.engine.literature.fetch import PaperText, fetch_paper
 from kennis.engine.literature.identifiers import (
     BibEntry,
     PaperIdentifier,
     find_paper_identifiers,
     identifier_if_reference,
+    local_name_if_given,
     looks_like_bibtex,
     parse_bibtex_file,
 )
 from kennis.engine.literature.metadata import (
     PaperMetadata,
+    UnknownToArxiv,
     lookup_arxiv_metadata,
     lookup_doi_metadata,
 )
@@ -164,6 +169,8 @@ from kennis.engine.refusals import (
     SameContent,
     SamePage,
     SamePaper,
+    SiteUnreached,
+    UnknownPaper,
 )
 from kennis.engine.settings import own_directories
 from kennis.engine.shell import quoted_for_this_shell
@@ -188,10 +195,18 @@ class AddOptions:
     title: str | None = None
     group: str | None = None
     keep_original: bool = False
+    # The device to convert on for this add alone, over
+    # `conversion.device`: the CPU, for a document that failed on a
+    # graphics card another program held (#696). None is the setting.
+    device: Device | None = None
     # An arXiv identifier, DOI or bibcode supplied by hand for a paper that
     # does not state one on its own first page. Literature only.
     identifier: str | None = None
     citekey: str | None = None
+    # What the paper is, in biblatex's entry types: over a `.bib` entry's
+    # type and the DOI registry's, and required with a `local:` identifier,
+    # whose paper nothing else describes (#728). Literature only.
+    entry_type: str | None = None
     # The reader's email for Unpaywall, which looks up a free, legal copy
     # of a paper known only by its DOI. Empty: it is not asked. Literature
     # only.
@@ -253,6 +268,8 @@ class AddOptions:
         object.__setattr__(self, "project", checked_project(self.project))
         if self.version is not None:
             checked_version(self.version)
+        if self.entry_type is not None:
+            object.__setattr__(self, "entry_type", checked_entry_type(self.entry_type))
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,9 +457,11 @@ def add_notes(
         record,
         options,
         KeptConversions(
-            converter or default_converter(), conversions_root(collection.root)
+            converter or default_converter(options.device),
+            conversions_root(collection.root),
         ),
         sink,
+        collection.name,
     )
 
     # How far the add is, as a conversion says it: none before the first
@@ -718,12 +737,32 @@ def duplicate_of(record: Uniqueness, converted: Converted) -> str | None:
     return record.checksums.get(converted.sha256)
 
 
+def _not_converted(
+    path: Path,
+    problem: str | None,
+    on_graphics_card: bool,
+    collection: str,
+    options: AddOptions,
+) -> NothingConverted:
+    """A document the converter produced nothing from, with what the same
+    add on the CPU would need when the graphics card was the fault."""
+    return NothingConverted(
+        name=path.name,
+        problem=problem,
+        path=str(path),
+        collection=collection,
+        group=options.group or "",
+        on_graphics_card=on_graphics_card,
+    )
+
+
 def _plan_binaries(
     candidates: Sequence[Path],
     record: Uniqueness,
     options: AddOptions,
     converter: Converter,
     sink: EventSink,
+    collection: str,
 ) -> _Plan:
     """Settle the duplicates and convert the rest, before anything is written."""
     plan = _Plan()
@@ -763,7 +802,13 @@ def _plan_binaries(
                 plan.settled[path] = AddOutcome(
                     identifier=str(path),
                     outcome=Outcome.FAILED,
-                    refusal=NothingConverted(name=path.name, problem=str(error)),
+                    refusal=_not_converted(
+                        path,
+                        str(error),
+                        isinstance(error, GraphicsCardFailed),
+                        collection,
+                        options,
+                    ),
                 )
             sink.emit(Progress(operation="add", completed=number, total=len(runs)))
             continue
@@ -773,8 +818,12 @@ def _plan_binaries(
                 plan.settled[path] = AddOutcome(
                     identifier=str(path),
                     outcome=Outcome.FAILED,
-                    refusal=NothingConverted(
-                        name=path.name, problem=batch.failure_reason
+                    refusal=_not_converted(
+                        path,
+                        batch.failure_reason,
+                        batch.graphics_fault,
+                        collection,
+                        options,
                     ),
                 )
                 continue
@@ -883,7 +932,10 @@ def add_literature(
     # An identifier the reader gave that is none is refused, not ignored:
     # ignored, the paper fell back to whatever its front page offered and
     # was stored under an identity nobody gave it.
-    if options.identifier and identifier_if_reference(options.identifier) is None:
+    local = local_name_if_given(options.identifier) if options.identifier else None
+    if local is not None:
+        _check_a_local_paper(options)
+    elif options.identifier and identifier_if_reference(options.identifier) is None:
         raise InputError(
             f"'{options.identifier}' is not an arXiv identifier, a DOI or an "
             "ADS bibcode, so it cannot say which paper this is",
@@ -931,9 +983,11 @@ def add_literature(
         record,
         options,
         KeptConversions(
-            converter or default_converter(), conversions_root(collection.root)
+            converter or default_converter(options.device),
+            conversions_root(collection.root),
         ),
         sink,
+        collection.name,
     )
 
     # Counted as the notes are (#11).
@@ -1101,20 +1155,53 @@ class _Identity:
     arxiv_id: str | None = None
     doi: str | None = None
     bibcode: str | None = None
+    # The name the reader gave a paper with no published identifier (#727).
+    local: str | None = None
     title: str = ""
     authors: str = ""
     year: str = ""
+    # biblatex's entry type, from a `.bib` entry or the DOI registry (#728).
+    entry_type: str | None = None
+    # arXiv's abs page said it has no paper by `arxiv_id` (#723).
+    unknown_to_arxiv: bool = False
 
     @property
     def natural_key(self) -> str | None:
         return natural_key_for_literature(
-            arxiv_id=self.arxiv_id, doi=self.doi, bibcode=self.bibcode
+            arxiv_id=self.arxiv_id,
+            doi=self.doi,
+            bibcode=self.bibcode,
+            local=self.local,
         )
 
     @property
     def values(self) -> tuple[str, ...]:
         found = (self.arxiv_id, self.doi, self.bibcode)
-        return tuple(value.lower() for value in found if value)
+        published = tuple(value.lower() for value in found if value)
+        # Prefixed as `_identities_of` reads it back (#727).
+        return published + ((f"local:{self.local}",) if self.local else ())
+
+
+def _check_a_local_paper(options: AddOptions) -> None:
+    """A `local:` identifier names a paper nothing outside describes, so
+    its reader gives the title and the entry type (#727, #728); refused
+    before anything is converted."""
+    # Named as fields, not as one front end's flags: the window shows the
+    # same sentence, and the command's help names the flags.
+    missing = [
+        field
+        for field, given in (
+            ("a title", options.title),
+            ("an entry type", options.entry_type),
+        )
+        if not given
+    ]
+    if missing:
+        raise InputError(
+            f"a local identifier names a paper nothing else describes, so it "
+            f"needs {' and '.join(missing)} as well",
+            resolution="kennis corpus add --help",
+        )
 
 
 def _add_paper(
@@ -1132,6 +1219,11 @@ def _add_paper(
     if settled is not None:
         return replace(settled, identifier=paper.identifier)
 
+    local = local_name_if_given(options.identifier) if options.identifier else None
+    if local is not None:
+        return _add_local_paper(
+            collection, paper, record, options, plan, arxiv, client, local
+        )
     stated = (
         identifier_if_reference(options.identifier)
         if options.identifier
@@ -1148,6 +1240,16 @@ def _add_paper(
         )
 
     identity = _enrich(chosen, paper.entry, arxiv)
+    if identity.unknown_to_arxiv and identity.arxiv_id is not None:
+        # Refused before its text is asked for: a paper arXiv has no record
+        # of has no rendering either, and was reported as two failures,
+        # "did not answer" and "no rendering", neither saying it does not
+        # exist (trial 12.6).
+        return AddOutcome(
+            identifier=paper.identifier,
+            outcome=Outcome.FAILED,
+            refusal=UnknownPaper(named=paper.identifier, arxiv_id=identity.arxiv_id),
+        )
     if chosen.kind == "arxiv" and not identity.authors:
         # A lookup that failed degrades to None by design - refusing to store
         # a paper because arXiv was briefly unreachable trades a small loss
@@ -1198,6 +1300,12 @@ def _add_paper(
         )
 
     identity = _with_declared_gaps(identity, options.declared)
+    identity = replace(
+        identity,
+        entry_type=options.entry_type
+        or identity.entry_type
+        or (ARXIV_ENTRY_TYPE if identity.arxiv_id else None),
+    )
     title = (
         options.title or identity.title or converted.suggested_title or paper.identifier
     )
@@ -1218,6 +1326,60 @@ def _add_paper(
         outcome=Outcome.ADDED,
         document_id=document_id,
         title=title,
+        path=path,
+    )
+
+
+def _add_local_paper(
+    collection: Collection,
+    paper: _Paper,
+    record: Uniqueness,
+    options: AddOptions,
+    plan: _Plan,
+    arxiv: httpx.Client | None,
+    client: httpx.Client | None,
+    local: str,
+) -> AddOutcome:
+    """A paper named `local:<name>` by its reader (#727): nothing is looked
+    up, its title and entry type are the reader's, and a second add under
+    the same name is the same paper, whatever its text."""
+    assert options.title is not None
+    identity = _Identity(
+        local=local,
+        title=options.title,
+        entry_type=options.entry_type,
+        authors=paper.entry.authors if paper.entry else "",
+        year=paper.entry.year if paper.entry else "",
+    )
+    existing = _duplicate_identity(record, identity)
+    if existing is not None:
+        return AddOutcome(
+            identifier=paper.identifier,
+            outcome=Outcome.UNCHANGED,
+            document_id=existing,
+            title=record.titles.get(existing),
+            refusal=SamePaper(document_id=existing),
+        )
+    converted, _ = _converted_for(paper, identity, options, plan, arxiv, client)
+    if isinstance(converted, AddOutcome):
+        return converted
+    citekey = _citekey_for(paper, identity, options.title, record, options)
+    document_id, path = _write_paper(
+        collection,
+        record,
+        converted=converted,
+        title=options.title,
+        citekey=citekey,
+        identity=identity,
+        group=_group_for(options, paper.group),
+        owner=options.owner,
+        pack_sha256=options.pack_sha256,
+    )
+    return AddOutcome(
+        identifier=paper.identifier,
+        outcome=Outcome.ADDED,
+        document_id=document_id,
+        title=options.title,
         path=path,
     )
 
@@ -1311,6 +1473,7 @@ def _enrich(
             title=entry.title if entry else "",
             authors=entry.authors if entry else "",
             year=entry.year if entry else "",
+            entry_type=entry.entry_type if entry else None,
         )
 
     doi = chosen.value if chosen.kind == "doi" else (entry.doi if entry else None)
@@ -1324,15 +1487,23 @@ def _enrich(
     title = entry.title if entry else ""
     authors = entry.authors if entry else ""
     year = entry.year if entry else ""
+    unknown = False
     if arxiv_id is not None and not (title and authors and year):
         metadata = lookup_arxiv_metadata(arxiv_id, client=arxiv)
-        if metadata is not None:
+        if isinstance(metadata, PaperMetadata):
             title = title or metadata.title
             authors = authors or metadata.authors
             year = year or metadata.year
+        unknown = isinstance(metadata, UnknownToArxiv)
 
     return _Identity(
-        arxiv_id=arxiv_id, doi=doi, title=title, authors=authors, year=year
+        arxiv_id=arxiv_id,
+        doi=doi,
+        title=title,
+        authors=authors,
+        year=year,
+        entry_type=entry.entry_type if entry else None,
+        unknown_to_arxiv=unknown,
     )
 
 
@@ -1361,6 +1532,7 @@ def _described_by_registry(
         title=identity.title or metadata.title,
         authors=identity.authors or metadata.authors,
         year=identity.year or metadata.year,
+        entry_type=identity.entry_type or metadata.entry_type,
     )
 
 
@@ -1547,6 +1719,7 @@ def _open_copy(
                 value=identity.doi,
                 asked_unpaywall=True,
                 accepted_manuscript=copies.accepted,
+                unpaywall_unanswered=copies.unanswered,
             ),
         )
     try:
@@ -1588,6 +1761,7 @@ def _textless(
         named=str(paper.path or paper.identifier),
         arxiv_id=identity.arxiv_id,
         declined=fetched.reason if fetched is not None else None,
+        unreached=fetched.unreached if fetched is not None else False,
     )
 
 
@@ -1682,6 +1856,8 @@ def _write_paper(
             doi=identity.doi,
             arxiv_id=identity.arxiv_id,
             bibcode=identity.bibcode,
+            local=identity.local,
+            entry_type=identity.entry_type,
         ),
     )
 
@@ -1898,7 +2074,11 @@ def _pages_of(
             )
             continue
         if looks_like_url(identifier):
-            pages.extend(_pages_of_site(identifier, options, client, delay, sink))
+            offered = _pages_of_site(identifier, options, client, delay, sink)
+            if isinstance(offered, AddOutcome):
+                outcomes.append(offered)
+            else:
+                pages.extend(offered)
             continue
 
         path = Path(identifier).expanduser()
@@ -2009,14 +2189,34 @@ def docs_input_refused(
     )
 
 
+def _start_page_unreached(client: httpx.Client, base_url: str) -> SiteUnreached | None:
+    """Why the start page gave nothing, or None when it answered.
+
+    Asked as the crawl asks a page, through `get_within`, so a redirect is
+    followed only on the start page's own site and one elsewhere is named.
+    """
+    try:
+        answer = get_within(client, base_url, origin=origin_of(base_url))
+    except OffSite as error:
+        return SiteUnreached(address=base_url, moved_to=error.target)
+    except httpx.HTTPError as error:
+        return SiteUnreached(
+            address=base_url, problem=str(error) or type(error).__name__
+        )
+    if answer.is_error:
+        return SiteUnreached(address=base_url, status=answer.status_code)
+    return None
+
+
 def _pages_of_site(
     base_url: str,
     options: AddOptions,
     client: httpx.Client,
     delay: float,
     sink: EventSink,
-) -> list[_Page]:
-    """Every page one documentation site offers."""
+) -> list[_Page] | AddOutcome:
+    """Every page one documentation site offers, or the site refused when
+    its start page could not be had."""
     project = (
         validate_project_name(options.project)
         if options.project is not None
@@ -2042,6 +2242,15 @@ def _pages_of_site(
     # a re-crawl reads it rather than being told it.
     sink.emit(Progress(operation="add", completed=0, total=len(found.pages)))
     if not found.pages:
+        unreached = _start_page_unreached(client, base_url)
+        if unreached is not None:
+            # The one request whose failure explains an empty crawl, asked
+            # once more only when nothing was found (#721): a host that
+            # does not resolve and a start page moved to another site read
+            # as an empty site before, and exited 0.
+            return AddOutcome(
+                identifier=base_url, outcome=Outcome.FAILED, refusal=unreached
+            )
         # Otherwise the command prints `Added 0 documents` and exits 0, and
         # the four reasons that produces - an empty site, a prefix that
         # excluded everything, the wrong mode probed, a fetch that failed -
@@ -2442,7 +2651,7 @@ def _write_page(
     )
     record.paths[document_id] = document.md_path
     if first_of_version and page.version is not None:
-        make_current(collection.path, page.project, page.version)
+        make_current_if_highest(collection.path, page.project, page.version)
     return document_id, document.md_path
 
 

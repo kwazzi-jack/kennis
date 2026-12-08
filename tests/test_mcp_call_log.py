@@ -98,7 +98,7 @@ def test_a_tool_that_raised_is_logged_with_its_message(log: Path):
     [line] = lines_about(log, "search")
     assert " WARNING " in line
     assert "refused in" in line
-    assert "NothingToIndex: the 'literature' collection has no index yet" in line
+    assert "NothingToIndex: the literature collection holds no documents" in line
 
 
 def test_a_long_argument_is_cut(log: Path):

@@ -103,6 +103,7 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> Iterator[io.StringIO]:
 _CUT_SHORT = Diagnostic(
     severity=Severity.WARNING,
     detail=PassagesCutShort(
+        collection="docs",
         model="BAAI/bge-small-en-v1.5",
         limit=512,
         count=12,
@@ -123,7 +124,7 @@ def test_a_warning_under_a_bar_stays_and_the_bar_leaves_nothing(
     display.operation("Indexed", "1 document as 45 chunks")
 
     screen = [row for row in final_screen(terminal.getvalue()) if row]
-    assert any("12 of 45 passages" in row for row in screen), screen
+    assert any("12 of 45 docs passages" in row for row in screen), screen
     assert not any("/45" in row or "Indexing" in row for row in screen), screen
     assert screen[-1].startswith("Indexed"), screen
 
@@ -136,6 +137,6 @@ def test_the_bar_is_drawn_again_under_the_line(terminal: io.StringIO) -> None:
         shown.emit(_CUT_SHORT)
         screen = [row for row in final_screen(terminal.getvalue()) if row]
         warning = next(
-            index for index, row in enumerate(screen) if "12 of 45 passages" in row
+            index for index, row in enumerate(screen) if "12 of 45 docs passages" in row
         )
         assert any("3/45" in row for row in screen[warning + 1 :]), screen

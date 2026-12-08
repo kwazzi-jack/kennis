@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import Final
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.datastructures import FormData
@@ -16,10 +17,12 @@ from fastapi.responses import (
 from kennis.context import Context, existing_corpus
 from kennis.engine.corpus.add import AddOptions, AddReport, unusable_docs_input
 from kennis.engine.corpus.collection import Collection
+from kennis.engine.corpus.converters import Device
 from kennis.engine.corpus.intake import uploaded_as
 from kennis.engine.corpus.preview import check_lines, preview_paper, preview_site
 from kennis.engine.corpus.schema import COLLECTION_NAMES
 from kennis.engine.docs.versions import UNVERSIONED
+from kennis.engine.errors import InputError
 from kennis.engine.events import EventSink
 from kennis.engine.history.outofband import OutOfBandChange
 from kennis.engine.typed import without_quotes
@@ -78,6 +81,7 @@ def _add_context(
 ) -> dict[str, object]:
     """One tab of the Add dialog, with any place it was opened on filled in."""
     kind = add_kind(asked)
+    settings = existing_corpus().settings
     return {
         "kind": kind,
         "tabs": add_tabs(kind),
@@ -86,7 +90,9 @@ def _add_context(
         "add_tab_label": dict(words.ADD_TABS)[kind],
         "fields": filled(
             add_fields(
-                kind, default_group=existing_corpus().settings.corpus.default_group
+                kind,
+                default_group=settings.corpus.default_group,
+                keep_original=settings.corpus.keep_original,
             ),
             given or {},
         ),
@@ -148,6 +154,9 @@ def _count(form: FormData, name: str, default: int) -> int | str:
     return int(given)
 
 
+_KEEP_ORIGINAL_ASKED: Final = frozenset({"paper", "file"})
+
+
 def _add_options(context: Context, form: FormData) -> AddOptions | str:
     """The engine's options, from the form and the settings behind it,
     or the sentence refusing a field that cannot be one.
@@ -169,6 +178,31 @@ def _add_options(context: Context, form: FormData) -> AddOptions | str:
     identifier = (
         (str(form.get("identifier") or "") or None) if _from_a_pdf(form) else None
     )
+    # Asked on the Paper tab alone, either way in, as `--entry-type` is a
+    # literature option (#728). Checked by `AddOptions` against biblatex's
+    # types, and refused beside the form in the engine's words.
+    entry_type = (
+        str(form.get("entry_type") or "").strip() or None
+        if form.get("kind") == "paper"
+        else None
+    )
+    try:
+        return _options_of(context, form, max_pages, max_depth, identifier, entry_type)
+    except InputError as refused:
+        return str(refused)
+
+
+_DEVICES: Final[dict[str, Device]] = {"auto": "auto", "cpu": "cpu", "gpu": "gpu"}
+
+
+def _options_of(
+    context: Context,
+    form: FormData,
+    max_pages: int,
+    max_depth: int,
+    identifier: str | None,
+    entry_type: str | None,
+) -> AddOptions:
     return AddOptions(
         max_pages=max_pages,
         max_depth=max_depth,
@@ -179,8 +213,16 @@ def _add_options(context: Context, form: FormData) -> AddOptions | str:
         group=str(form.get("group") or "")
         or context.settings.corpus.default_group
         or None,
-        keep_original=context.settings.corpus.keep_original,
+        # The Paper and Files tabs draw the box from the setting, so on
+        # those an absent box was unticked; the others draw none and keep
+        # the setting (#718).
+        keep_original=(
+            form.get("keep_original") == "on"
+            if form.get("kind") in _KEEP_ORIGINAL_ASKED
+            else context.settings.corpus.keep_original
+        ),
         identifier=identifier,
+        entry_type=entry_type,
         citekey=_typed(
             str(form.get("citekey") or ""), str(form.get("prefilled-citekey") or "")
         )
@@ -189,6 +231,9 @@ def _add_options(context: Context, form: FormData) -> AddOptions | str:
         project=str(form.get("project") or "") or None,
         version=str(form.get("version") or "").strip() or None,
         refresh=form.get("refresh") == "on",
+        # Posted only by the button that converts a document again on the
+        # CPU (#696); anything else is the setting.
+        device=_DEVICES.get(str(form.get("device") or "")),
         batch_size=context.settings.conversion.batch_size,
         # arXiv's pacing, for arXiv: a site gets the docs default.
         request_delay_seconds=(

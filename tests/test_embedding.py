@@ -75,7 +75,10 @@ def a_binding(**overrides: object) -> ModelBinding:
 
 def test_embedding_produces_one_row_per_text():
     matrix = embed_texts(
-        a_binding(normalise=False), ["one", "two", "three"], embedder=CountingEmbedder()
+        a_binding(normalise=False),
+        ["one", "two", "three"],
+        embedder=CountingEmbedder(),
+        role="document",
     )
 
     assert matrix.shape == (3, 4)
@@ -88,7 +91,11 @@ def test_row_order_matches_input_order_whatever_order_batches_finish_in():
     texts = [f"text of length {index:03d}" + "x" * index for index in range(200)]
 
     matrix = embed_texts(
-        a_binding(normalise=False), texts, embedder=CountingEmbedder(), batch_size=8
+        a_binding(normalise=False),
+        texts,
+        embedder=CountingEmbedder(),
+        batch_size=8,
+        role="document",
     )
 
     assert [float(row[0]) for row in matrix] == [float(len(text)) for text in texts]
@@ -100,7 +107,7 @@ def test_no_texts_produces_an_empty_matrix_and_asks_the_model_nothing():
     out would be a request to a hosted service for no text."""
     embedder = CountingEmbedder()
 
-    matrix = embed_texts(a_binding(), [], embedder=embedder)
+    matrix = embed_texts(a_binding(), [], embedder=embedder, role="document")
 
     assert matrix.shape == (0, 0)
     assert embedder.batches == []
@@ -114,6 +121,7 @@ def test_texts_are_sent_in_batches():
         [f"text {index}" for index in range(10)],
         embedder=embedder,
         batch_size=4,
+        role="document",
     )
 
     # The sizes as a multiset, not a sequence: `embed_texts` submits the
@@ -135,7 +143,10 @@ def test_normalising_makes_every_row_a_unit_vector():
     """Cosine similarity becomes a dot product, which is what makes the
     brute-force search in step 5 cheap."""
     matrix = embed_texts(
-        a_binding(normalise=True), ["one", "two"], embedder=CountingEmbedder()
+        a_binding(normalise=True),
+        ["one", "two"],
+        embedder=CountingEmbedder(),
+        role="document",
     )
 
     for row in matrix:
@@ -144,7 +155,10 @@ def test_normalising_makes_every_row_a_unit_vector():
 
 def test_not_normalising_leaves_the_backend_output_alone():
     matrix = embed_texts(
-        a_binding(normalise=False), ["abcd"], embedder=CountingEmbedder()
+        a_binding(normalise=False),
+        ["abcd"],
+        embedder=CountingEmbedder(),
+        role="document",
     )
 
     assert float(matrix[0][0]) == 4.0
@@ -159,7 +173,10 @@ def test_a_zero_vector_survives_normalisation():
             return np.zeros((len(texts), 4), dtype=np.float32)
 
     matrix = embed_texts(
-        a_binding(normalise=True), ["anything"], embedder=ZeroEmbedder()
+        a_binding(normalise=True),
+        ["anything"],
+        embedder=ZeroEmbedder(),
+        role="document",
     )
 
     assert not np.isnan(matrix).any()
@@ -178,6 +195,7 @@ def test_batches_run_concurrently_up_to_the_stated_limit():
         [f"text {index}" for index in range(24)],
         embedder=embedder,
         batch_size=2,
+        role="document",
     )
 
     assert 1 < embedder.peak_in_flight <= 3
@@ -198,6 +216,7 @@ def test_progress_is_reported_from_zero_and_never_goes_backwards():
         embedder=CountingEmbedder(),
         batch_size=3,
         on_progress=lambda done, total: seen.append((done, total)),
+        role="document",
     )
 
     assert seen[0] == (0, 10)
@@ -223,6 +242,7 @@ def test_a_backend_failure_names_the_backend_and_the_model():
             a_binding(kind="ollama", host="http://localhost:11434"),
             ["x"],
             embedder=BrokenEmbedder(),
+            role="document",
         )
 
     message = str(raised.value)

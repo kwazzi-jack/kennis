@@ -31,7 +31,7 @@ from kennis.engine.courtesy import Disallowed, get_politely
 from kennis.engine.errors import SourceUnreadable
 
 if TYPE_CHECKING:
-    from bs4 import Tag
+    from bs4 import BeautifulSoup, Tag
 
 _ARXIV_HTML: Final = "https://arxiv.org/html/{arxiv_id}"
 _AR5IV_HTML: Final = "https://ar5iv.labs.arxiv.org/html/{arxiv_id}"
@@ -70,6 +70,10 @@ class PaperText:
     source: str
     page_url: str | None
     reason: str | None = None
+    # No source answered at all, every request failing before a response:
+    # the machine is offline or arXiv is down, and nothing was learned about
+    # whether the paper is rendered (#721).
+    unreached: bool = False
 
 
 def fetch_paper(arxiv_id: str, *, client: httpx.Client | None = None) -> PaperText:
@@ -81,12 +85,14 @@ def fetch_paper(arxiv_id: str, *, client: httpx.Client | None = None) -> PaperTe
     owned = client is None
     active = client or httpx.Client(headers={"User-Agent": _USER_AGENT})
     refusals: list[str] = []
+    answered = False
     try:
         for source, template in _SOURCES:
             page_url = template.format(arxiv_id=arxiv_id)
-            markdown, refusal = _rendering_at(active, page_url)
+            markdown, refusal, reached = _rendering_at(active, page_url)
             if markdown is not None:
                 return PaperText(markdown=markdown, source=source, page_url=page_url)
+            answered = answered or reached
             if refusal is not None:
                 refusals.append(f"{source} {refusal}")
     finally:
@@ -97,6 +103,7 @@ def fetch_paper(arxiv_id: str, *, client: httpx.Client | None = None) -> PaperTe
         source="unavailable",
         page_url=None,
         reason="; ".join(refusals) if refusals else "neither source has rendered it",
+        unreached=not answered,
     )
 
 
@@ -150,6 +157,65 @@ def _one_marker_per_item(listing: Tag) -> None:
         listing.name = "ul"
 
 
+def _as_display_maths(table: Tag, soup: BeautifulSoup) -> None:
+    """A LaTeXML equation table as display maths, one paragraph per block
+    (#737).
+
+    LaTeXML sets a numbered equation as a table - pads either side, the
+    number in a cell of its own - and a group as one row per line with each
+    line's halves in cells. Kept as a table, an equation was never centred
+    and one holding `|` was split into cells before its maths was read.
+    One line: its TeX and `\\tag{n}`. Lines sharing at most one number:
+    one `aligned` block, cells joined by `&`, tagged with that number. Lines
+    numbered each: a block per line, because KaTeX takes one tag per
+    display, so the alignment between them is given up for the numbers the
+    text refers to.
+    """
+    lines: list[tuple[list[str], str | None]] = []
+    for line in table.select("tr.ltx_eqn_row"):
+        cells: list[str] = []
+        number: str | None = None
+        for cell in line.find_all("td", recursive=False):
+            classes = set(cell.get_attribute_list("class"))
+            if "ltx_eqn_eqno" in classes:
+                number = cell.get_text(" ", strip=True).strip("()") or None
+            elif not {"ltx_eqn_center_padleft", "ltx_eqn_center_padright"} & classes:
+                # Kept when empty: a line continued at its relation has an
+                # empty left cell, and it is still a column.
+                cells.append(
+                    " ".join(
+                        str(maths.get("alttext") or "").strip()
+                        for maths in cell.find_all("math")
+                    ).strip()
+                )
+        if any(cells):
+            lines.append((cells, number))
+    numbers = [number for _, number in lines if number]
+    if len(lines) > 1 and len(numbers) <= 1:
+        rows = " \\\\ ".join(" & ".join(cells) for cells, _ in lines)
+        blocks = [
+            (
+                f"\\begin{{aligned}}{rows}\\end{{aligned}}",
+                numbers[0] if numbers else None,
+            )
+        ]
+    else:
+        blocks = [
+            (" ".join(cell for cell in cells if cell), number)
+            for cells, number in lines
+        ]
+    if not blocks:
+        table.decompose()
+        return
+    paragraphs = []
+    for tex, number in blocks:
+        tagged = f"{tex}\\tag{{{number}}}" if number else tex
+        paragraph = soup.new_tag("p")
+        paragraph.string = f"$${tagged}$$"
+        paragraphs.append(paragraph)
+    table.replace_with(*paragraphs)
+
+
 def convert_arxiv_html(html: str, page_url: str) -> str:
     """LaTeXML article HTML to markdown, keeping equations as their LaTeX.
 
@@ -178,6 +244,9 @@ def convert_arxiv_html(html: str, page_url: str) -> str:
     for listing in article.select("ul, ol"):
         _one_marker_per_item(listing)
 
+    for table in article.select("table.ltx_eqn_table"):
+        _as_display_maths(table, soup)
+
     for element in article.find_all("math"):
         latex = str(element.get("alttext") or "").strip()
         if not latex:
@@ -203,8 +272,11 @@ def convert_arxiv_html(html: str, page_url: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", markdown).strip() + "\n"
 
 
-def _rendering_at(client: httpx.Client, page_url: str) -> tuple[str | None, str | None]:
-    """One source's markdown, and why there is none when there is none.
+def _rendering_at(
+    client: httpx.Client, page_url: str
+) -> tuple[str | None, str | None, bool]:
+    """One source's markdown, why there is none when there is none, and
+    whether the source answered at all.
 
     A 404 is the expected "not rendered here" answer and reports nothing: a
     paper arXiv has simply not rendered is the ordinary case, and saying so
@@ -226,12 +298,12 @@ def _rendering_at(client: httpx.Client, page_url: str) -> tuple[str | None, str 
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         if status == 404:
-            return None, None
-        return None, f"answered HTTP {status}"
+            return None, None, True
+        return None, f"answered HTTP {status}", True
     except Disallowed:
-        return None, "is not allowed by that host's robots.txt"
+        return None, "is not allowed by that host's robots.txt", True
     except httpx.HTTPError as error:
-        return None, f"could not be reached: {error}"
+        return None, f"could not be reached: {error}", False
 
     # What came back has to be HTML before it is parsed as HTML. Without this,
     # a source answering with XML - an Atom feed, an error document - is fed
@@ -240,9 +312,9 @@ def _rendering_at(client: httpx.Client, page_url: str) -> tuple[str | None, str 
     # function whose contract is never to raise.
     content_type = response.headers.get("content-type", "text/html")
     if "html" not in content_type:
-        return None, f"answered with {content_type.split(';')[0]}, not HTML"
+        return None, f"answered with {content_type.split(';')[0]}, not HTML", True
 
     try:
-        return convert_arxiv_html(response.text, page_url), None
+        return convert_arxiv_html(response.text, page_url), None, True
     except SourceUnreadable as error:
-        return None, str(error)
+        return None, str(error), True

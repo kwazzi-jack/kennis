@@ -281,14 +281,40 @@ def test_a_recorded_choice_wins_over_the_most_recent_fetch(docs: Collection):
     assert project_versions(docs.path)["example"].current == "2.0"
 
 
-def test_without_a_record_the_most_recently_fetched_version_is_current(
-    docs: Collection,
-):
-    added(docs, "https://example.org/en/2.1/")
+def test_an_older_version_added_later_is_not_current(docs: Collection):
+    """The highest version is searched, whatever order they came in (#732)."""
+    added(docs, "https://example.org/en/2.10/")
+    added(docs, "https://example.org/en/2.9/")
+
+    assert project_versions(docs.path)["example"].current == "2.10"
+
+
+def test_a_version_above_the_reader_s_choice_becomes_current(docs: Collection):
     added(docs, "https://example.org/en/2.0/")
-    current_version_file(docs.path, "example").unlink()
+    added(docs, "https://example.org/en/2.1/")
+    current_version_file(docs.path, "example").write_text("2.0\n", encoding="utf-8")
+
+    added(docs, "https://example.org/en/2.2/")
+
+    assert project_versions(docs.path)["example"].current == "2.2"
+
+
+def test_a_version_below_the_reader_s_choice_leaves_it(docs: Collection):
+    added(docs, "https://example.org/en/2.0/")
+    added(docs, "https://example.org/en/2.2/")
+    current_version_file(docs.path, "example").write_text("2.0\n", encoding="utf-8")
+
+    added(docs, "https://example.org/en/2.1/")
 
     assert project_versions(docs.path)["example"].current == "2.0"
+
+
+def test_without_a_record_the_highest_version_is_current(docs: Collection):
+    added(docs, "https://example.org/en/2.10/")
+    added(docs, "https://example.org/en/2.9/")
+    current_version_file(docs.path, "example").unlink()
+
+    assert project_versions(docs.path)["example"].current == "2.10"
 
 
 def test_a_record_naming_a_version_not_held_is_not_believed(docs: Collection):

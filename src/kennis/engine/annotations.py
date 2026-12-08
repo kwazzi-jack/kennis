@@ -338,12 +338,16 @@ def with_tags(
     document: str,
     selector: Selector | None,
     names: Sequence[str],
+    *,
+    comment: str | None = None,
 ) -> tuple[AnnotationStore, tuple[str, ...]]:
     """`store` with each of `names` on the selection, and which were added.
 
     The annotation already on that selection takes them; otherwise one is
-    made carrying all of them.
+    made carrying all of them. `comment` None leaves the annotation's
+    comment as it is; a string replaces it, and an empty one clears it.
     """
+    given = None if comment is None else (comment.strip() or None)
     annotations = list(store.annotations)
     for position, annotation in enumerate(annotations):
         if annotation.document == document and same_selection(
@@ -351,7 +355,9 @@ def with_tags(
         ):
             added = tuple(name for name in names if name not in annotation.tags)
             annotations[position] = replace(
-                annotation, tags=tuple(sorted({*annotation.tags, *added}))
+                annotation,
+                tags=tuple(sorted({*annotation.tags, *added})),
+                comment=annotation.comment if comment is None else given,
             )
             return replace(store, annotations=tuple(annotations)), added
     added = tuple(dict.fromkeys(names))
@@ -363,7 +369,7 @@ def with_tags(
             document=document,
             selector=selector,
             tags=tuple(sorted(added)),
-            comment=None,
+            comment=given,
             created=now(),
         )
     )

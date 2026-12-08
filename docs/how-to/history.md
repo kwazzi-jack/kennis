@@ -13,7 +13,9 @@ kennis corpus tree                        # the directories as they really are
 ```
 
 `tree` is the one to use when you want to see grouping. `list` is the one to
-pipe.
+pipe. `tree` marks a document the index does not have as it stands, as the
+window's tree does: `M` for one changed since it was indexed, `U` for one
+not indexed yet, with a line saying what each letter means.
 
 ## What has changed
 

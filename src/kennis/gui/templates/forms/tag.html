@@ -1,13 +1,15 @@
-{# Tagging one passage or document (#625). Not `data-closes-dialog`: the
-   answer comes back into `#tag-outcome`, beside the field, so the reader
-   sees what was tagged and can add another tag or close. The suggestions
-   are the tags in use, so a tag is reused rather than respelt. #}
+{# Tagging one passage or document (#625), with the picker (#739 E) and
+   the passage's comment, drawn as it is so saving never replaces one
+   nobody saw. Not `data-closes-dialog`: the answer comes back into
+   `#tag-outcome`, beside the field, so the reader sees what was tagged and
+   can add another tag or close. `hx-disinherit`: the field's own check
+   must not take the form's target or disable Save on each key (#430). #}
+{% from "tag-picker.html" import tag_picker %}
 <p>{{ tagging }}</p>
-<form class="tag" action="/tags/add" method="post" hx-disabled-elt="find button[type=submit]" hx-post="/tags/add" hx-target="#tag-outcome" hx-swap="innerHTML">
+<form class="tag" action="/tags/add" method="post" hx-disinherit="*" hx-disabled-elt="find button[type=submit]" hx-post="/tags/add" hx-target="#tag-outcome" hx-swap="innerHTML">
   <input type="hidden" name="link" value="{{ link }}">
-  <label class="labelled"><span class="name">{{ tag_names_label }}</span><input type="text" name="names" list="tags-in-use" placeholder="{{ tag_names_hint }}" aria-describedby="tag-names-help" autofocus required></label>
-  <p class="role-muted" id="tag-names-help">{{ tag_names_help }}</p>
-  <datalist id="tags-in-use">{% for name in suggestions %}<option value="{{ name }}">{% endfor %}</datalist>
+  {{ tag_picker("names", in_use, tag_names_help, "tag-names-help") }}
+  <label class="labelled"><span class="name">{{ comment_label }}</span><textarea name="comment" rows="3" placeholder="{{ comment_hint }}">{{ comment }}</textarea></label>
   <div id="tag-outcome" role="status">{% include "outcome.html" %}</div>
   <div class="form-foot">
     <a class="button" href="/" data-close>{{ close_label }}</a>

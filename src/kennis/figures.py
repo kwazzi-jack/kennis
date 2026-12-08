@@ -36,11 +36,15 @@ from kennis.engine.corpus.images import IMAGE_MEDIA_TYPES, linked_images
 from kennis.engine.corpus.layout import WRAPPED_DOCUMENT_FILENAME, relative_to_corpus
 from kennis.engine.corpus.schema import COLLECTION_NAMES
 from kennis.engine.courtesy import Disallowed, get_politely
-from kennis.engine.errors import InputError
+from kennis.engine.errors import FigureHostNotTrusted, InputError
 from kennis.engine.settings import figure_hosts, load_settings, state_dir
 from kennis.finding import resolve_document
 from kennis.publishing import reading
-from kennis.render.html import is_trusted
+from kennis.render.html import (
+    ARXIV_MISSING_FIGURES_ISSUE,
+    is_arxiv_page_itself,
+    is_trusted,
+)
 
 # The most one figure may hold. An answer goes into an agent's context,
 # where an image is paid for by its size; a figure MinerU cuts from a paper
@@ -104,21 +108,24 @@ def http_client() -> httpx.Client:
     return httpx.Client(headers={"User-Agent": _USER_AGENT}, follow_redirects=True)
 
 
-def figure_of(context: Context, handle: str, name: str) -> Figure:
+def figure_of(
+    context: Context, handle: str, name: str, *, also_trusting: str | None = None
+) -> Figure:
     """The figure `name` of the document `handle`, where `name` is a link
     target exactly as the document's markdown writes it.
 
     Raises `DocumentNotFound` as any read does, and `InputError` for a name
     the document does not link, an image that was not kept, a host the
     reader has not named, an answer that is not an image, and one over
-    `MAX_FIGURE_BYTES`.
+    `MAX_FIGURE_BYTES`. `also_trusting` is a host trusted for this call
+    alone, which the user agreed to when asked (#746); it is never saved.
     """
     kept = _kept(context, handle, name)
     if kept is not None:
         return kept
     # Outside the corpus's shared hold: a host's `Crawl-delay` is a wait of
     # up to fifteen seconds, and a write must not wait behind it.
-    return _fetched(name)
+    return _fetched(name, also_trusting)
 
 
 @reading
@@ -156,11 +163,21 @@ def _kept(context: Context, handle: str, name: str) -> Figure | None:
     )
 
 
-def _fetched(address: str) -> Figure:
+def _fetched(address: str, also_trusting: str | None) -> Figure:
     """A figure held at a site: from what was kept of an earlier fetch, or
     fetched now. Trust is asked first either way, so a host taken off the
     list is not answered for from the cache."""
+    if is_arxiv_page_itself(address):
+        raise InputError(
+            f"'{address}' is arXiv's page, not an image: arXiv's HTML version "
+            "of this paper has no image for this figure, because arXiv could "
+            "not render it; the paper's PDF has it. See "
+            f"{ARXIV_MISSING_FIGURES_ISSUE}",
+            resolution=None,
+        )
     hosts = figure_hosts(load_settings().figures.trusted_hosts)
+    if also_trusting is not None:
+        hosts = hosts | {also_trusting.lower()}
     if not is_trusted(address, hosts):
         raise _untrusted(address, hosts)
     stem = hashlib.sha256(address.encode("utf-8")).hexdigest()
@@ -246,7 +263,7 @@ def _untrusted(address: str, hosts: frozenset[str]) -> InputError:
             resolution=None,
         )
     wanted = " ".join(sorted(hosts | {host}))
-    return InputError(
+    return FigureHostNotTrusted(
         f"'{address}' is not fetched: {host} is not among the sites whose "
         "figures load without asking. Fetching a figure tells its site which "
         "document is being read, so naming the site is for the user to decide",

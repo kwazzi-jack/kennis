@@ -52,6 +52,7 @@ from urllib.parse import unquote, urlparse
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererProtocol
+from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 from mdit_py_plugins.dollarmath import dollarmath_plugin
@@ -60,11 +61,40 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
+from kennis.render.words import DOCS_SITE
+
 # What stands in for an image that is not shown. Two different facts,
 # so two different sentences: one is a file the conversion lost and
 # the other is a fetch that was declined on the reader's behalf.
 IMAGE_MISSING: Final = "figure not kept by the conversion"
 IMAGE_BLOCKED: Final = "figure not loaded from"
+# A figure asked for that never arrived (#735): shown in its frame by
+# `static/figures.js` on the image's `error`.
+IMAGE_UNLOADED: Final = "figure could not be loaded from"
+IMAGE_UNSHOWN: Final = "figure could not be shown"
+# A figure arXiv's own HTML rendering has no image for (#738): LaTeXML
+# writes one it could not convert as `<img src="">`, and the converter
+# resolved that to the paper's page. The fault is arXiv's, and the words
+# say so, so it is not read as kennis losing a figure.
+IMAGE_NOT_IN_ARXIV_HTML: Final = (
+    "figure missing from arXiv's HTML version of this paper: arXiv could "
+    "not render it, so there is no image to load"
+)
+# What the reader sees beside the box's icon, and the link that says why.
+# The anchor is declared in the docs page as `{#arxiv-missing-figures}`,
+# and a test reads it from there.
+IMAGE_NOT_IN_ARXIV_SHORT: Final = "Missing from arXiv's HTML"
+KNOWN_ISSUE_LABEL: Final = "Known issue"
+ARXIV_MISSING_FIGURES_ISSUE: Final = (
+    f"{DOCS_SITE}reference/known-issues/#arxiv-missing-figures"
+)
+# The page itself, `/html/<id>` with an optional version and slash and
+# nothing below it; a real figure is always a file below the id. Old-style
+# identifiers carry their archive and a slash (`hep-th/9901001`).
+_ARXIV_PAGE: Final = re.compile(
+    r"/html/(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?/?"
+)
+_ARXIV_HOSTS: Final = frozenset({"arxiv.org", "www.arxiv.org"})
 
 _REMOTE_SCHEMES: Final = frozenset({"http", "https"})
 
@@ -765,7 +795,78 @@ def _parser(
         ),
     )
     parser.add_render_rule("link_open", _render_link_open)
+    parser.core.ruler.push("figure_captions", _mark_figure_captions)
     return parser
+
+
+# A caption's first word, as converters write it: "Figure 2:", "Fig. 1.",
+# "FIGURE 3." - a space after it, so "Figures are kept" is not one.
+_CAPTION_START: Final = re.compile(r"(?:Figure|FIGURE|Fig\.)\s")
+# What may stand beside an image in a paragraph that holds only images.
+_BESIDE_AN_IMAGE: Final = frozenset({"image", "softbreak", "hardbreak"})
+
+
+def _mark_figure_captions(state: StateCore) -> None:
+    """Mark the text that captions a figure, so the stylesheet can set it
+    under its figure (Brian, 2026-12-03, #738).
+
+    Two layouts, both in the corpus: the paragraph after one that holds
+    only images, whose class becomes `figure-caption`; or the text after a
+    line break in the image's own paragraph, wrapped in
+    `span.figure-caption`. Markup is added and no word is changed, and no
+    block is added or merged, so chunk marks and the annotation's blocks
+    address the same blocks as before.
+    """
+    tokens = state.tokens
+    for position, token in enumerate(tokens):
+        if token.type != "inline" or not _holds_an_image(token):
+            continue
+        children = token.children or []
+        if _images_only(children):
+            following = position + 2
+            if (
+                following + 1 < len(tokens)
+                and tokens[following].type == "paragraph_open"
+                and _CAPTION_START.match(tokens[following + 1].content)
+            ):
+                tokens[following].attrJoin("class", "figure-caption")
+            continue
+        _wrap_a_caption_after_a_break(children)
+
+
+def _holds_an_image(token: Token) -> bool:
+    return any(child.type == "image" for child in token.children or ())
+
+
+def _images_only(children: list[Token]) -> bool:
+    return all(
+        child.type in _BESIDE_AN_IMAGE
+        or (child.type == "text" and not child.content.strip())
+        for child in children
+    )
+
+
+def _wrap_a_caption_after_a_break(children: list[Token]) -> None:
+    """In `![](x.jpg)  ` then `Fig. 1. ...`, wrap what follows the break,
+    when only images come before it and it begins as a caption does."""
+    for position, child in enumerate(children):
+        if child.type not in ("softbreak", "hardbreak"):
+            continue
+        before = children[:position]
+        after = children[position + 1 :]
+        if not (any(c.type == "image" for c in before) and _images_only(before)):
+            return
+        if not after or after[0].type != "text":
+            return
+        if not _CAPTION_START.match(after[0].content):
+            return
+        opening = Token("html_inline", "", 0)
+        opening.content = '<span class="figure-caption">'
+        closing = Token("html_inline", "", 0)
+        closing.content = "</span>"
+        children[position + 1 : position + 1] = [opening]
+        children.append(closing)
+        return
 
 
 # Which element each maths token becomes, and what it is called.
@@ -904,6 +1005,18 @@ def _render_link_open(
     return f"<a{attributes}>"
 
 
+def is_arxiv_page_itself(address: str) -> bool:
+    """Whether an image's address is an arXiv HTML page rather than a
+    file: a figure arXiv's rendering lacks (#738), never worth asking for."""
+    parsed = urlparse(address)
+    return (
+        parsed.scheme == "https"
+        and (parsed.hostname or "") in _ARXIV_HOSTS
+        and not parsed.query
+        and _ARXIV_PAGE.fullmatch(parsed.path) is not None
+    )
+
+
 def is_trusted(address: str, trusted_hosts: frozenset[str]) -> bool:
     """Whether a figure at `address` is held by a host the reader named.
 
@@ -938,25 +1051,78 @@ def _image_rule(
         alt = token.content
         parsed = urlparse(source)
         host = parsed.netloc
+        if is_arxiv_page_itself(source):
+            return _absent(
+                short=IMAGE_NOT_IN_ARXIV_SHORT,
+                reason=IMAGE_NOT_IN_ARXIV_HTML,
+                issue=ARXIV_MISSING_FIGURES_ISSUE,
+                alt=alt,
+            )
         if parsed.scheme in _REMOTE_SCHEMES:
             if not (load_remote_images or is_trusted(source, trusted_hosts)):
                 return _placeholder(f"{IMAGE_BLOCKED} {host}", alt)
             # Lazily, so opening a paper asks its host only for the
             # figures the reader comes near.
-            return (
-                f'<img src="{_escaped(source)}" alt="{_escaped(alt)}" loading="lazy">'
+            return _framed(
+                f'<img src="{_escaped(source)}" alt="{_escaped(alt)}" loading="lazy">',
+                f"{IMAGE_UNLOADED} {host}",
+                alt,
             )
         address = _held_address(token, figure_address)
         if address is not None:
-            return (
+            return _framed(
                 f'<img class="figure" src="{_escaped(address)}" '
-                f'alt="{_escaped(alt)}" loading="lazy">'
+                f'alt="{_escaped(alt)}" loading="lazy">',
+                IMAGE_UNSHOWN,
+                alt,
             )
         # No file is held for it: a document converted before images were
         # kept, or an image removed by hand.
         return _placeholder(IMAGE_MISSING, alt)
 
     return render_image
+
+
+def _framed(image: str, failure: str, alt: str) -> str:
+    """An image in a frame that shows it is loading until `figures.js`
+    says it arrived or failed, and the sentence for a failure (#735).
+
+    A span, because a remote figure sits inside a paragraph; the frame
+    is a block by the stylesheet. The image keeps its box while it loads,
+    because lazy loading asks for an image only once its box nears the
+    view.
+    """
+    described = f' <span class="role-muted">{_escaped(alt)}</span>' if alt else ""
+    return (
+        f'<span class="figure-frame" data-figure-state="loading">{image}'
+        f'<span class="figure-failed" hidden>[{_escaped(failure)}]{described}</span>'
+        "</span>"
+    )
+
+
+def _absent(*, short: str, reason: str, issue: str, alt: str) -> str:
+    """A box where a figure would have been: an icon of a struck-through
+    picture, and under it, inside the box, a short phrase and a link to
+    the known issue that explains it (#738; Brian, 2026-12-03).
+
+    The icon carries the name - the full `reason`, then the image's alt
+    text - as its tooltip and what a screen reader says, since the
+    stylesheet draws it. On the icon and not the box, because the box
+    holds a link and an element named as an image hides its children.
+    The alt text is not on the page: arXiv writes "Refer to caption"
+    there, and the caption is under the box. Spans, because the image
+    sits inside a paragraph; the stylesheet makes them blocks.
+    """
+    name = f"{reason} ({alt})" if alt else reason
+    return (
+        '<span class="figure-absent"><span class="figure-absent-box">'
+        f'<span class="figure-absent-icon" role="img" title="{_escaped(name)}" '
+        f'aria-label="{_escaped(name)}"></span>'
+        f'<span class="figure-absent-reason">{_escaped(short)}<br>'
+        f'<a href="{_escaped(issue)}" target="_blank" rel="noopener noreferrer">'
+        f"{_escaped(KNOWN_ISSUE_LABEL)}</a></span>"
+        "</span></span>"
+    )
 
 
 def _placeholder(reason: str, alt: str) -> str:
@@ -980,8 +1146,14 @@ def _escaped(text: str) -> str:
 
 
 __all__ = [
+    "ARXIV_MISSING_FIGURES_ISSUE",
     "IMAGE_BLOCKED",
     "IMAGE_MISSING",
+    "IMAGE_NOT_IN_ARXIV_HTML",
+    "IMAGE_NOT_IN_ARXIV_SHORT",
+    "IMAGE_UNLOADED",
+    "IMAGE_UNSHOWN",
+    "KNOWN_ISSUE_LABEL",
     "Band",
     "FigureAddress",
     "Heading",
@@ -991,6 +1163,7 @@ __all__ = [
     "RunOf",
     "drawn_text",
     "headings_of",
+    "is_arxiv_page_itself",
     "is_trusted",
     "marked_text",
     "passage_html",

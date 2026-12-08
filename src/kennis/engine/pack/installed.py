@@ -22,6 +22,7 @@ converging the documents with what is left is a sync's job.
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from kennis.engine.atomic import remove_tree
 from kennis.engine.errors import PackInvalid, PackNotInstalled
 from kennis.engine.events import EventSink, ItemFinished, OperationFinished, Outcome
+from kennis.engine.pack.content import content_digest
 from kennis.engine.pack.resolve import Declaration
 from kennis.engine.pack.schema import (
     DocsEntry,
@@ -162,17 +164,39 @@ def _declaration(corpus_root: Path, pack_id: str) -> Pack | None:
 
 def _verifies(corpus_root: Path, state: PackState) -> bool:
     """Every recorded path present with its digest. Section 5, step 2 (4)."""
-    from kennis.engine.pack.content import content_digest
     from kennis.engine.pack.store import pack_root
 
     root = pack_root(corpus_root, state.pack_id)
     for relative, digest in state.files.items():
         try:
-            if content_digest((root / relative).read_bytes()) != digest:
+            if _digest_of(root / relative) != digest:
                 return False
         except OSError:
             return False
     return True
+
+
+# A file's digest by what its stat says about it: path, inode, modification
+# time and size. A store holds the reader's PDFs - one pack's were 219 MB -
+# and hashing them on every listing cost half a second (#749). A file
+# replaced or edited changes one of the four, so it is hashed again; the
+# store's files are written read-only (#514), so an edit is a deliberate act.
+type _FileStamp = tuple[str, int, int, int]
+_DIGESTS: dict[_FileStamp, str] = {}
+_DIGESTS_GUARD: Final = threading.Lock()
+
+
+def _digest_of(path: Path) -> str:
+    found = path.stat()
+    stamp = (str(path), found.st_ino, found.st_mtime_ns, found.st_size)
+    with _DIGESTS_GUARD:
+        known = _DIGESTS.get(stamp)
+    if known is not None:
+        return known
+    digest = content_digest(path.read_bytes())
+    with _DIGESTS_GUARD:
+        _DIGESTS[stamp] = digest
+    return digest
 
 
 def overlaps_between(packs: tuple[InstalledPack, ...]) -> tuple[Overlap, ...]:

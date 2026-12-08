@@ -20,10 +20,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from kennis.context import existing_corpus
 from kennis.engine.annotations import Span, selection_in
 from kennis.engine.errors import KennisError
-from kennis.engine.tags import tag_name
 from kennis.gui import words
 from kennis.gui.outcomes import ShownOutcome
 from kennis.gui.pages import DOCUMENT_ANNOTATIONS, DOCUMENT_TAGS, DOCUMENT_TEXT
+from kennis.gui.picking import colour_new_tags, names_posted
 from kennis.gui.responses import (
     TEMPLATES,
     PostedForm,
@@ -34,7 +34,7 @@ from kennis.gui.responses import (
     refused_a_post,
     refused_in_the_form,
 )
-from kennis.gui.tagged import tags_in_use
+from kennis.gui.tagged import pane_tags
 from kennis.render.tags import opening_words
 from kennis.tagging import (
     Shown,
@@ -82,14 +82,6 @@ def _span(text: str) -> Span:
         )
     start, end = (int(part) for part in parts)
     return Span(start, end)
-
-
-def _tags(text: str) -> tuple[str, ...]:
-    """Comma-separated tags as typed, blanks left out: an annotation may
-    carry none."""
-    return tuple(
-        dict.fromkeys(tag_name(part) for part in text.split(",") if part.strip())
-    )
 
 
 def _back(form: PostedForm) -> str:
@@ -175,7 +167,7 @@ def locate_selection(request: Request, form: PostedForm) -> HTMLResponse:
             "collection": shown.collection or "",
             "project": str(form.get("project") or ""),
             "back": current_page(request) or "",
-            "suggestions": tags_in_use(existing_corpus()),
+            "in_use": pane_tags(existing_corpus()),
             "outcome": None,
         },
     )
@@ -183,8 +175,11 @@ def locate_selection(request: Request, form: PostedForm) -> HTMLResponse:
 
 @router.post("/annotations")
 def add_annotation(request: Request, form: PostedForm) -> Response:
-    """Annotate the range the dialog found, with its tags and comment."""
+    """Annotate the range the dialog found, with its tags and comment, and
+    colour any tag that was new (#739 E)."""
     try:
+        names = names_posted(form, "tags")
+        before = {tag.name for tag in pane_tags(existing_corpus())}
         start = int(str(form.get("start") or "-1"))
         end = int(str(form.get("end") or "-1"))
         annotate(
@@ -193,9 +188,10 @@ def add_annotation(request: Request, form: PostedForm) -> Response:
             start=start,
             end=end,
             exact=str(form.get("exact") or ""),
-            tags=_tags(str(form.get("tags") or "")),
+            tags=names,
             comment=str(form.get("comment") or ""),
         )
+        colour_new_tags(form, [name for name in names if name not in before])
     except ValueError:
         return _refused(
             request,
@@ -220,6 +216,8 @@ def ask_about_annotation(
     except KennisError as error:
         return problem_page(request, error)
     selector = annotation.selector
+    in_use = pane_tags(context)
+    listed = {tag.name for tag in in_use}
     return action_page(
         request,
         "/annotations",
@@ -227,12 +225,15 @@ def ask_about_annotation(
         {
             "annotation": annotation,
             "quote": None if selector is None else opening_words(selector.exact),
-            "tags": ", ".join(annotation.tags),
+            # A tag of the annotation the list lacks (a project not open
+            # here) stays typed, so saving cannot drop it.
+            "ticked": [name for name in annotation.tags if name in listed],
+            "tags": ", ".join(name for name in annotation.tags if name not in listed),
             "comment": annotation.comment or "",
             "project": project,
             "back": current_page(request)
             or _path_of(request.headers.get("referer", "")),
-            "suggestions": tags_in_use(context),
+            "in_use": in_use,
             "outcome": None,
         },
     )
@@ -240,15 +241,19 @@ def ask_about_annotation(
 
 @router.post("/annotations/{annotation_id}")
 def save_annotation(request: Request, annotation_id: str, form: PostedForm) -> Response:
-    """Give the annotation the tags and comment the dialog holds."""
+    """Give the annotation the tags and comment the dialog holds, and
+    colour any tag that was new (#739 E)."""
     try:
+        names = names_posted(form, "tags")
+        before = {tag.name for tag in pane_tags(existing_corpus())}
         revise_annotation(
             existing_corpus(),
             annotation_id,
             bundle=_bundle_of(str(form.get("project") or "")),
-            tags=_tags(str(form.get("tags") or "")),
+            tags=names,
             comment=str(form.get("comment") or ""),
         )
+        colour_new_tags(form, [name for name in names if name not in before])
     except KennisError as error:
         return _refused(request, error)
     return _answered(request, form, words.ANNOTATION_SAVED)

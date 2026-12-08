@@ -203,6 +203,7 @@ FIELD_SAMPLES: dict[tuple[str, str], list[object]] = {
     ("engine.corpus.add.AddOptions", "group"): [None, "topics/radio"],
     ("engine.corpus.add.AddOptions", "project"): [None, "tool"],
     ("engine.corpus.add.AddOptions", "version"): [None, "1.0"],
+    ("engine.corpus.add.AddOptions", "entry_type"): [None, "article"],
     ("engine.remember.RememberOptions", "group"): [None, "topics"],
 }
 

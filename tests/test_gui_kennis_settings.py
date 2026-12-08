@@ -45,6 +45,8 @@ EXPECTED_GROUPS = {
         "retrieval.default_collections",
         "retrieval.corpus_method",
         "retrieval.context_method",
+        "retrieval.index_memory",
+        "retrieval.adaptive_minutes",
         "retrieval.scores",
     ],
     "Converting documents": [

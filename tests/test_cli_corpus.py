@@ -730,3 +730,50 @@ def test_an_add_with_one_refusal_among_several_exits_non_zero_and_adds_the_rest(
 
     assert result.exit_code == 1, result.output
     assert "Added 1 document" in result.output
+
+
+def test_tree_marks_a_document_the_index_does_not_have_as_it_stands(
+    run: CliRunner, isolated: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Trial 5.4 (#725): the window's tree marks a changed note M and an
+    unindexed one U; `kennis corpus tree` drew neither, from the same
+    `document_marks`. The letters are written here by hand (#373)."""
+    monkeypatch.setenv("KENNIS_EMBEDDING_BACKEND", "none")
+    initialised(run)
+    for text in ("Kept as indexed.", "Edited after indexing."):
+        assert run.invoke(main, ["remember", "--no-index", text]).exit_code == 0
+    assert run.invoke(main, ["corpus", "index"]).exit_code == 0
+    assert run.invoke(main, ["remember", "--no-index", "Never indexed."]).exit_code == 0
+    edited = next((isolated / "notes").glob("Edited after indexing*.md"))
+    edited.write_text(
+        edited.read_text(encoding="utf-8") + "\nA line typed by hand.\n",
+        encoding="utf-8",
+    )
+
+    result = run.invoke(main, ["corpus", "tree", "--collection", "notes"])
+
+    assert result.exit_code == 0, result.output
+    marked = {
+        line.split(None, 1)[1].rsplit("  ", 1)[0].strip(): line.split()[-1]
+        for line in result.output.splitlines()
+        if ".md" in line and line.split()[-1] in {"M", "U"}
+    }
+    assert marked == {
+        "Edited after indexing.md": "M",
+        "Never indexed.md": "U",
+    }, result.output
+    assert "kennis corpus index" in result.output
+
+
+def test_read_ends_the_document_with_one_newline(run: CliRunner, isolated: Path):
+    """Trial 4.3 (#726): `kennis read` stripped the document's last newline,
+    so the shell's prompt, or the next command's output, landed on the
+    document's last line, and a redirect wrote a file with no final
+    newline."""
+    initialised(run)
+    a_note(isolated, "one.md", body="First line.\n\nLast line.\n\n\n")
+
+    result = run.invoke(main, ["read", "onexmdaaaa"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.endswith("Last line.\n"), repr(result.stdout[-30:])

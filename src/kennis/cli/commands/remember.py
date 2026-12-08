@@ -134,12 +134,13 @@ def _text_and_origin(text: str | None, from_path: Path | None) -> tuple[str, str
     caller that supplied both meant one of them, and guessing which would
     silently discard the other.
     """
+    from kennis.engine.corpus.intake import read_text_file
     from kennis.engine.remember import INLINE_ORIGIN
 
     if text is not None and from_path is not None:
         raise display.CliError("pass the text as an argument or with --from, not both.")
     if from_path is not None:
-        return from_path.read_text(encoding="utf-8"), f"path:{from_path}"
+        return read_text_file(from_path), f"path:{from_path}"
     if text is not None:
         return text, INLINE_ORIGIN
     # Standard input is the third route, and the one an agent or a shell

@@ -29,6 +29,7 @@ from kennis.gui.responses import (
     written,
 )
 from kennis.render.words import describe_change
+from kennis.service.jobs import Jobs
 from kennis.writing import write_context_note, write_note
 
 router = APIRouter()
@@ -49,6 +50,7 @@ def _remember_context(outcome: ShownOutcome | None) -> dict[str, object]:
 
 
 def _remembered(
+    jobs: Jobs,
     text: str,
     *,
     title: str | None,
@@ -74,13 +76,22 @@ def _remembered(
             project = target.removeprefix("context:")
             if project == target or not project:
                 raise ContextNotFound
-            note, bundle_name = write_context_note(
-                text, title=title, group=group, bundle=project_named(project).bundle
+            # A task Activity lists, as the command line's `remember` is (#733).
+            note, bundle_name = jobs.run_here(
+                "remember",
+                lambda events: write_context_note(
+                    text, title=title, group=group, bundle=project_named(project).bundle
+                ),
             )
             return words.describe_written_to_bundle(note, f"{project}/{bundle_name}")
         restored: list[OutOfBandChange] = []
         context = existing_corpus()
-        report = write_note(context, text, title=title, group=group, restored=restored)
+        report = jobs.run_here(
+            "remember",
+            lambda events: write_note(
+                context, text, title=title, group=group, restored=restored
+            ),
+        )
         written = words.describe_written(
             report, relative_to_corpus(report.path, context.corpus_root)
         )
@@ -120,6 +131,7 @@ def accept_remembered(request: Request, form: PostedForm) -> HTMLResponse:
     title = str(form.get("title") or "") or None
     group = str(form.get("group") or "") or None
     outcome = _remembered(
+        request.app.state.jobs,
         text_given,
         title=title,
         group=group,

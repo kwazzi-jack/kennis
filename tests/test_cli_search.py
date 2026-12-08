@@ -1185,3 +1185,20 @@ def test_a_context_hit_carries_its_project_s_link(
     named = target_of(link)
     assert isinstance(named, ContextTarget)
     assert (named.path, named.chunk) == ("Chunking.md", 0)
+
+
+def test_searching_an_empty_collection_by_name_says_it_is_empty(
+    corpus: Path, run: CliRunner, tmp_path: Path
+):
+    """Trial 6.9 (#726): `search --collection docs` on a docs collection
+    holding nothing was told to run `kennis corpus index --collection docs`,
+    which answers only "nothing to index". The collection is empty, and
+    adding to it is the way out."""
+    indexed_notes(run, tmp_path, rivers="Rivers carry water.")
+
+    result = run.invoke(main, ["search", "water", "--collection", "docs"])
+
+    assert result.exit_code == 1, result.output
+    assert "docs collection holds no documents" in result.output
+    assert "kennis corpus add --help" in result.output
+    assert "corpus index --collection docs" not in result.output

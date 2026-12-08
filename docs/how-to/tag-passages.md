@@ -7,19 +7,29 @@ opens each passage, ready to cite.
 
 ## In the window
 
-Each result has a bookmark tab on its top edge. Point at it, tab to it or
-tap it, and it lists what you can do with that passage:
+Each result has two buttons at the right of its head, **Open at this
+passage** (the document with the passage marked) and **Copy passage with
+citation**, and a **...** button for its menu. Right-click the head for the
+same menu. It holds:
 
-- **Open at this passage**, the document with the passage marked;
-- **Tag this passage**, a small dialog where you type one or more tags, with
-  the tags you already use offered as you type;
+- **Open at this passage**;
+- **Tag this passage**, a dialog for its tags and a comment (below);
 - **Copy passage with citation**, which puts the passage's words on the
   clipboard in quotation marks, followed by the in-text citation your
   citation style writes, with its section or page where kennis knows it:
   "The gains were solved for per antenna ..." (Smirnov and Tasse, 2011,
   sec. 2.2). The whole passage is copied, so you shorten it where you
-  quote it. The entry needs the browser's clipboard, and is not shown
-  without a script.
+  quote it. It needs the browser's clipboard, and is not shown without a
+  script.
+
+The tag dialog lists the tags you already use, each in its colour with
+how many passages and documents carry it: tick the ones you want. Type a
+new tag in the field above the list, or several separated by commas. As
+you type, the list keeps the tags whose names hold what you typed, and the
+dialog says which names are new and offers a colour for them; a name kennis
+cannot take, such as one with a space, is refused there with the reason.
+The comment box holds the passage's comment, if it has one, so you see what
+saving would replace.
 
 A result shows the tags on its passage under its title, and the tags on
 its whole document with a dashed border. A tagged passage's tab is drawn
@@ -30,18 +40,22 @@ citation style, beside the citekey's **Copy**, and **Tag this document**, and li
 whole or on a passage, each with a button that removes it. In the text, a
 tagged passage has its tags at the right of its first line.
 
-The pane lists every tag with how much it holds. A tag's page shows its
-passages first, each with its opening words, its link and a way into the
-document at that passage, then its documents, then anything that needs
-attention, such as a detached passage. **Search within this tag** runs the
+The pane lists every tag with how much it holds. A tag's page shows each
+passage and document it carries as a card, like a search result: its
+title, its link and its words, tables and maths drawn as in the document,
+with **Open** and a button that removes the tag at the right of its head, and the
+rest in its menu. Anything that needs attention, such as a detached
+passage, says so on its card. **Search within this tag** runs the
 search box kept to the tag until you choose **Show everything**.
 
 ## Annotate a selection in a document
 
 In a document's page, select any words of the text: a phrase, a sentence,
-or a stretch running into the next paragraph. An **Annotate** button
-appears under the selection. It opens a dialog quoting what you selected,
-where you give it tags, a comment, or both, and **Save**.
+or a stretch running into the next paragraph. A small bar appears above
+the selection with **Annotate** and **Copy**. **Annotate** opens a dialog
+quoting what you selected, where you give it tags, a comment, or both, and
+**Save**; it lists your tags to tick as the tag dialog does. **Copy** puts
+the words on the clipboard, with any maths as its TeX.
 
 The words you annotated are underlined and shaded in the text, and the
 document's details list every annotation in the order of the text, with its
@@ -133,6 +147,14 @@ takes will do, such as a citekey:
 
 ```text
 kennis tag to-read smirnov2011
+```
+
+Give the passage a comment as you tag it with `--comment`; it replaces the
+passage's comment, an empty one clears it, and without the option a comment
+is left as it is:
+
+```text
+kennis tag to-check id=k7f2a9c1x0 chunk=14 --comment "Check the sign of eq. 4"
 ```
 
 Give several tags at once with commas, and several passages at once:

@@ -59,7 +59,13 @@
     });
     var visible = shown(palette);
     palette.querySelector(".palette-empty").hidden = visible.length > 0;
-    select(palette, visible[0] || null);
+    // The entry whose name begins with what is typed, or the first shown:
+    // "packs" kept the action "Sync packs" ahead of the page "Packs", and
+    // Enter opened the sync (#726). `data-match` begins with the name.
+    var leading = visible.filter(function (option) {
+      return needle !== "" && option.dataset.match.indexOf(needle) === 0;
+    });
+    select(palette, leading[0] || visible[0] || null);
   });
 
   document.addEventListener("keydown", function (event) {

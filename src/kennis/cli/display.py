@@ -588,18 +588,24 @@ def tree_group(name: str, depth: int) -> None:
     console.print(line, soft_wrap=True)
 
 
-def tree_document(identifier: str | None, name: str, depth: int) -> None:
+def tree_document(
+    identifier: str | None, name: str, depth: int, *, mark: str = ""
+) -> None:
     """A document in the corpus tree, with the handle every command takes.
 
     The identifier leads so that the identifiers line up in one column and
     can be read down and copied; the name follows, dim, because a reader
-    scanning for something already knows what they are looking for.
+    scanning for something already knows what they are looking for. `mark`
+    is the index's letter for it, after the name as the window draws it,
+    so the identifiers stay one column (#725).
     """
     line = Text.assemble(
         _DETAIL_INDENT + _TREE_STEP * depth,
         (identifier or _NO_IDENTIFIER, rich_style_name("identifier")),
         (f"  {name}", "muted"),
     )
+    if mark:
+        line.append(f"  {mark}", style="warning")
     console.print(line, soft_wrap=True)
 
 

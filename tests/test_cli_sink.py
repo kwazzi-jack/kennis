@@ -339,3 +339,25 @@ def test_windows_is_not_offered_ctrl_z(monkeypatch: pytest.MonkeyPatch):
         assert "kennis service watch a-job" in display._task_keys
     finally:
         display.set_verbosity()
+
+
+def test_a_queued_task_says_it_waits_as_a_report_not_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Trial 15.6 (#726): an ordinary wait behind another task printed as
+    "warning: Waiting for the add to finish", a problem it is not."""
+    from kennis.protocol.progress import Queued
+
+    written = io.StringIO()
+    monkeypatch.setattr(
+        display, "console", Console(file=written, width=200, color_system=None)
+    )
+    monkeypatch.setattr(
+        display, "error_console", Console(file=written, width=200, color_system=None)
+    )
+
+    sink.say_waiting(Queued(ahead=2, behind="add"))
+
+    assert written.getvalue().strip() == (
+        "Waiting for the add to finish, and 1 task before it"
+    )

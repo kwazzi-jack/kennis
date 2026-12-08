@@ -33,6 +33,8 @@ How a search is run.
 | `default_collections` | `str` | `context literature docs notes annotations` | What a search covers when no collection is named, and the order its groups are shown in: any of context, literature, docs, notes and annotations, separated by spaces. One left out is still searched when it is named. |
 | `corpus_method` | `hybrid` / `bm25` / `dense` | `hybrid` | Retrieval method for corpus collections. |
 | `context_method` | `hybrid` / `bm25` / `dense` | `bm25` | Retrieval method for a project's context bundle. bm25 keeps `kennis context init` offline and its index portable between machines; anything else needs an embedding backend. |
+| `index_memory` | `adaptive` / `performance` / `efficient` | `adaptive` | How long the kennis service keeps a collection's index in memory between searches. adaptive: from its first search until retrieval.adaptive_minutes pass without one. performance: the default collections' from the service's start, every index until the service stops - fastest, most memory. efficient: read for each search and dropped - least memory, slowest. |
+| `adaptive_minutes` | `float` | `5.0` | With retrieval.index_memory adaptive, the minutes an index is kept without a search of it before it is freed. |
 | `scores` | `human` / `raw` / `none` | `human` | How a search shows how well each hit matched, on the command line and to an agent: as levels, as the raw scores, or not at all. `kennis search --scores` overrides it for one search. |
 
 ### `[corpus]`

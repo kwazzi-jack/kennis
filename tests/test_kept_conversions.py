@@ -231,7 +231,7 @@ def test_running_a_failed_add_again_converts_nothing_again(
     """The whole path: the first add converts and then fails, so nothing of
     it is published; the second adds the paper from the kept conversion."""
     inner = CountingConverter()
-    monkeypatch.setattr(adding, "default_converter", lambda: inner)
+    monkeypatch.setattr(adding, "default_converter", lambda device=None: inner)
     source = a_pdf(tmp_path / "sources" / "paper.pdf", b"%PDF paper\n")
     context = existing_corpus()
     real = operations._ADDERS["notes"]
@@ -283,7 +283,7 @@ def test_an_add_from_a_kept_conversion_says_so(
     corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     inner = CountingConverter("mineru", "standard")
-    monkeypatch.setattr(adding, "default_converter", lambda: inner)
+    monkeypatch.setattr(adding, "default_converter", lambda device=None: inner)
     source = a_pdf(tmp_path / "sources" / "paper.pdf", b"%PDF paper\n")
     run = CliRunner()
 
@@ -306,7 +306,7 @@ def test_the_outcome_carries_the_kept_conversion(
     corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     inner = CountingConverter("mineru", "basic")
-    monkeypatch.setattr(adding, "default_converter", lambda: inner)
+    monkeypatch.setattr(adding, "default_converter", lambda device=None: inner)
     source = a_pdf(tmp_path / "sources" / "paper.pdf", b"%PDF paper\n")
     context = existing_corpus()
     first = operations.add_documents(context, "notes", [str(source)], AddOptions())

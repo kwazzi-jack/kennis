@@ -24,7 +24,7 @@ from kennis.context import existing_corpus
 from kennis.protocol.record import find_service
 
 if TYPE_CHECKING:
-    pass
+    import httpx
 
 
 @click.group(name="service", cls=KennisGroup)
@@ -45,7 +45,9 @@ def status_command() -> None:
     corpus_root = existing_corpus().corpus_root
     record = find_service(corpus_root)
     if record is None:
-        display.operation("Stopped", SERVICE_NOT_RUNNING)
+        # A colon, or the verb and the sentence ran together as "Stopped no
+        # kennis service is running" (trial 15.x, #726).
+        display.operation("Stopped:", SERVICE_NOT_RUNNING)
         return
     started = record.started.strftime("%Y-%m-%d %H:%M")
     display.operation("Running", service_running(record.pid, started, record.version))
@@ -63,20 +65,45 @@ def status_command() -> None:
 
 
 @service_group.command(name="watch")
-@click.argument("task_id", metavar="TASK")
-def watch_command(task_id: str) -> None:
+@click.argument("task_id", metavar="[TASK]", required=False)
+def watch_command(task_id: str | None) -> None:
     """Follow a task to its end: one a command stopped watching, after Ctrl-Z
-    or a second Ctrl-C, which goes on in the service. Ctrl-C here cancels
-    it."""
+    or a second Ctrl-C. With no TASK, the one the service is running or has
+    queued. Ctrl-C here cancels it."""
     from kennis.render.words import JOB_KINDS
 
     link = connection.connect(existing_corpus().corpus_root)
+    if task_id is None:
+        task_id = _the_unfinished_task(link)
     followed = task(link, task_id)
 
     say_waiting(Started(job=task_id))
     with DisplaySink() as shown:
         watch(link, task_id, returns=object, events=shown, on_waiting=say_waiting)
     display.operation("Finished", JOB_KINDS.get(followed.kind, followed.kind).lower())
+
+
+def _the_unfinished_task(link: httpx.Client) -> str:
+    """The one task queued or running, for a watch that named none (#717).
+
+    Several are refused rather than the oldest chosen: the one a person
+    stopped watching need not be the oldest, and following another would
+    report the wrong task's end as theirs.
+    """
+    from kennis.engine.errors import InputError
+
+    unfinished = unfinished_tasks(link)
+    if len(unfinished) == 1:
+        return unfinished[0].id
+    if not unfinished:
+        raise InputError(
+            "no task is queued or running in the kennis service",
+            resolution="kennis service status",
+        )
+    raise InputError(
+        f"{len(unfinished)} tasks are unfinished, so name the one to follow",
+        resolution="kennis service status",
+    )
 
 
 @service_group.command(name="stop")
@@ -91,7 +118,7 @@ def stop_command() -> None:
     corpus_root = existing_corpus().corpus_root
     record = find_service(corpus_root)
     if record is None:
-        display.operation("Stopped", SERVICE_NOT_RUNNING)
+        display.operation("Stopped nothing:", SERVICE_NOT_RUNNING)
         return
     stop_service(corpus_root, record)
     display.operation("Stopped", f"the kennis service, process {record.pid}")

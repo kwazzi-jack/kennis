@@ -334,8 +334,12 @@ def delete_project(name: str) -> BundleDeletion:
     return deleting.delete_project(name)
 
 
-def tag(requests: list[CiteRequest], names: Sequence[str]) -> Tagged:
-    return tagging.change_tags(existing_corpus(), requests, names, remove=False)
+def tag(
+    requests: list[CiteRequest], names: Sequence[str], comment: str | None = None
+) -> Tagged:
+    return tagging.change_tags(
+        existing_corpus(), requests, names, remove=False, comment=comment
+    )
 
 
 def untag(requests: list[CiteRequest], names: Sequence[str]) -> Tagged:
@@ -443,8 +447,10 @@ def read_passage(
     return finding.read_passage(existing_corpus(), handle, collection, chunks=chunks)
 
 
-def figure(handle: str, name: str) -> Figure:
-    return figures.figure_of(existing_corpus(), handle, name)
+def figure(handle: str, name: str, also_trusting: str | None = None) -> Figure:
+    return figures.figure_of(
+        existing_corpus(), handle, name, also_trusting=also_trusting
+    )
 
 
 def search_scope(

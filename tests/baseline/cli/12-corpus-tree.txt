@@ -5,11 +5,13 @@ Literature
 Docs
   tool/
     1.0/
-      22k3nnp36k  Tool.md
+      22k3nnp36k  Tool.md  U
 Notes
-  doc0000001  calibration.md
-  doc0000002  imaging.md
+  doc0000001  calibration.md  U
+  doc0000002  imaging.md  U
   topics/
     radio/
-      doc0000003  beams.md
+      doc0000003  beams.md  U
+  U Not indexed yet, so search cannot find it
+  hint: run `kennis corpus index`
 --- stderr

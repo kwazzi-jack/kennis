@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from kennis.engine.rag.chunking import ChunkParameters
-from kennis.engine.rag.embedding import ModelBinding
+from kennis.engine.rag.embedding import ModelBinding, address_for
 from kennis.engine.settings import ChunkingSettings, EmbeddingSettings
 
 _DIGEST_BYTES: Final = 16
@@ -145,7 +145,9 @@ def binding_from(chunking: ChunkingSettings, embedding: EmbeddingSettings) -> Bi
             else ModelBinding(
                 kind=embedding.backend,
                 model=embedding.model,
-                host=embedding.base_url or None,
+                # Resolved as a search resolves it, so an empty address is
+                # ollama's usual one for a build too (#754).
+                host=address_for(embedding.backend, embedding),
                 normalise=embedding.normalise,
             )
         ),

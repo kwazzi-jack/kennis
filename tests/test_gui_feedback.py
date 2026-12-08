@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 
 from kennis.cli.__main__ import main
 from kennis.engine.corpus.add import AddOutcome, AddReport
+from kennis.engine.corpus.document import Document, read_document
 from kennis.engine.corpus.sync import CorpusSync
 from kennis.engine.events import (
     FETCH_MODEL,
@@ -1137,3 +1138,65 @@ def test_an_added_document_from_a_kept_conversion_says_so_in_the_window():
     assert item.detail is not None
     assert "conversion kept at" in item.detail
     assert "best quality" in item.detail
+
+
+def a_held_note(corpus: Path, text: str) -> Document:
+    assert CliRunner().invoke(main, ["remember", "--no-index", text]).exit_code == 0
+    (path,) = (corpus / "corpus" / "notes").glob(f"{text.rstrip('.')}*.md")
+    return read_document(path, collection="notes")
+
+
+@pytest.mark.parametrize(
+    ("kind", "verb"), [("remove", "Removed"), ("move", "Moved"), ("copy", "Copied")]
+)
+def test_a_finished_change_to_one_document_names_it(
+    app: FastAPI, client: TestClient, corpus: Path, kind: str, verb: str
+):
+    """Trial 10.8 (#726): after a removal, from the window or a terminal,
+    the strip said "That task finished with nothing to report." A removal,
+    a move and a copy each answer the document they changed."""
+    document = a_held_note(corpus, "Window maths note.")
+    job = app.state.jobs.start(kind, lambda events: document)
+    assert job.done.wait(10)
+
+    page = BeautifulSoup(client.get(f"/job/{job.id}").text, "html.parser")
+    outcome = page.find(class_="job-outcome").get_text(" ", strip=True)
+
+    assert words.NOTHING_TO_SHOW not in outcome
+    assert f"{verb} Window maths note" in outcome
+
+
+def test_activity_names_what_a_finished_task_did(
+    app: FastAPI, client: TestClient, corpus: Path
+):
+    """Trial 10.9 (#726): the task list named only the kind, "Removal
+    finished", and not the document."""
+    document = a_held_note(corpus, "Window maths note.")
+    job = app.state.jobs.start("remove", lambda events: document)
+    assert job.done.wait(10)
+
+    page = BeautifulSoup(client.get("/activity").text, "html.parser")
+    row = page.find("a", href=f"/job/{job.id}").find_parent("tr")
+
+    assert "Removed Window maths note" in row.get_text(" ", strip=True)
+
+
+def test_a_note_saved_from_the_window_is_a_task_named_by_its_title(
+    client: TestClient,
+):
+    """The window's Remember is a task in Activity, as the command line's
+    `remember` is (#733), and says what it saved."""
+    client.post(
+        "/remember",
+        data={"text": "Window note for the task list.", "target": "notes"},
+        headers={"HX-Request": "true"},
+    )
+
+    page = BeautifulSoup(client.get("/activity").text, "html.parser")
+    rows = [
+        " ".join(row.get_text(" ").split())
+        for link in page.select('a[href^="/job/"]')
+        if (row := link.find_parent("tr")) is not None
+    ]
+
+    assert rows and "Saved Window note for the task list" in rows[0]

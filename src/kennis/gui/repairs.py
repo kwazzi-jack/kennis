@@ -47,7 +47,9 @@ from kennis.engine.refusals import (
     SamePage,
     SamePaper,
     ShippedTwice,
+    SiteUnreached,
     SymlinkSkipped,
+    UnknownPaper,
     UnsupportedFormat,
 )
 from kennis.gui.configuration import setting_address
@@ -56,6 +58,7 @@ from kennis.render.refusals import paper_page
 # The labels of the ways out, beside the repairs' own: `words` imports
 # `pages`, which imports this module.
 OPEN_THE_PAPER: Final = "Open the paper's page"
+CONVERT_ON_CPU: Final = "Convert again on the CPU"
 ADD_FROM_A_PDF: Final = "Add it from a PDF"
 SET_UNPAYWALL: Final = "Set an email for Unpaywall"
 ADD_ACCEPTED: Final = "Add the accepted manuscript"
@@ -83,6 +86,9 @@ class Repair:
     # manuscript is added by the Paper tab's PDF way in, with the
     # identifier already established.
     fields: tuple[tuple[str, str], ...] = ()
+    # A vendored icon drawn before the label, for a repair that starts a
+    # task as Index now does; empty for none.
+    icon: str = ""
 
     @property
     def candidates(self) -> tuple[tuple[str, str | None], ...]:
@@ -142,6 +148,8 @@ def ways_out_for(refusal: Refusal) -> tuple[WayOut, ...]:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             return ()
 
@@ -175,6 +183,20 @@ def repairs_for(refusal: Refusal) -> tuple[Repair, ...]:
             # bibliographic identity is exactly what that collection
             # is for.
             return (_as_a_note(named),)
+        case NothingConverted(
+            on_graphics_card=True, path=path, collection=collection, group=group
+        ) if path and collection:
+            # The add again, on the CPU for this add alone (#696, #745).
+            return (
+                Repair(
+                    label=CONVERT_ON_CPU,
+                    collection=collection,
+                    identifiers=path,
+                    fields=(("device", "cpu"),)
+                    + ((("group", group),) if group else ()),
+                    icon="refresh-cw",
+                ),
+            )
         case AmbiguousIdentity(named=named, kind=kind, values=values):
             return (
                 Repair(
@@ -228,6 +250,8 @@ def repairs_for(refusal: Refusal) -> tuple[Repair, ...]:
             | NameTaken()
             | ShippedTwice()
             | NotPortable()
+            | SiteUnreached()
+            | UnknownPaper()
         ):
             return ()
 
@@ -262,6 +286,7 @@ def _as_a_note(named: str) -> Repair:
 __all__ = [
     "ADD_ACCEPTED",
     "ADD_FROM_A_PDF",
+    "CONVERT_ON_CPU",
     "OPEN_THE_PAPER",
     "SET_UNPAYWALL",
     "Repair",

@@ -1,4 +1,4 @@
-{% set pane_open = pane_state(request) %}{% set pane = pane_now(request) %}{% set sized = sizes(request) %}{% from "resize.html" import handle %}{% from "tip.html" import tip %}<!doctype html>
+{% set pane_open = pane_state(request) %}{% set pane = pane_now(request) %}{% set sized = sizes(request) %}{% from "resize.html" import handle %}{% from "tip.html" import tip %}{% from "menu.html" import menu %}<!doctype html>
 <html lang="en" data-pane="{{ pane_open }}" data-inspector="{{ inspector_state(request) }}"{% for name, value in preferences(request).items() %} data-{{ name }}="{{ value }}"{% endfor %}{% if sized %} style="{{ sized }}"{% endif %}>
 <head>
 <meta charset="utf-8">
@@ -12,6 +12,7 @@
 <script defer src="/static/vendor/htmx.min.js"></script>
 <script defer src="/static/vendor/katex.min.js"></script>
 <script defer src="/static/typeset.js"></script>
+<script defer src="/static/figures.js"></script>
 <script defer src="/static/passage.js"></script>
 <script defer src="/static/cite.js"></script>
 <script defer src="/static/revision.js"></script>
@@ -29,6 +30,7 @@
 <script defer src="/static/prefill.js"></script>
 <script defer src="/static/tips.js"></script>
 <script defer src="/static/menu.js"></script>
+<script defer src="/static/tagpick.js"></script>
 <script defer src="/static/palette.js"></script>
 </head>
 {# **No client-side history snapshot.** htmx's snapshot does not carry
@@ -153,6 +155,16 @@
           {% include "pane-row.html" %}
           <div class="branch"></div>
         </details>
+        {# The collection's own menu, beside its folder as a group's is
+           (#739): what acts on the whole collection. #}
+        {% set add_here = add_here_address(row.collection, "") %}
+        {% call menu(menu_for(row.collection), row.collection) %}
+        <a class="item" role="menuitem" href="{{ add_here }}" hx-get="{{ add_here }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("file-plus") }}{{ menu_add_here }}</a>
+        <form class="index" action="/index" method="post" hx-post="/index" hx-target="#job" hx-swap="innerHTML">
+        <input type="hidden" name="collection" value="{{ row.collection }}">
+        <button type="submit" class="item" role="menuitem">{{ icon("database") }}{{ menu_index }}</button>
+        </form>
+        {% endcall %}
       </li>
       {% endfor %}
     </ul>
@@ -174,20 +186,17 @@
       <summary class="node top">{{ icon("chevron-right") }}{{ icon("folder") }}<span class="name">{{ project }}</span></summary>
       <div class="branch"></div>
     </details>
-    <details class="menu">
-      <summary class="menu-button" aria-label="{{ menu_for(project) }}">{{ icon("ellipsis") }}</summary>
-      <div class="menu-items">
-        <a class="item" href="{{ packs }}" hx-get="{{ packs }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("package") }}{{ project_packs }}</a>
-        <a class="item" href="{{ sync }}" hx-get="{{ sync }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("refresh-cw") }}{{ sync_project }}</a>
+    {% call menu(menu_for(project), project) %}
+        <a class="item" role="menuitem" href="{{ packs }}" hx-get="{{ packs }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("package") }}{{ project_packs }}</a>
+        <a class="item" role="menuitem" href="{{ sync }}" hx-get="{{ sync }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("refresh-cw") }}{{ sync_project }}</a>
         <form class="index-project" action="/projects/index" method="post">
           <input type="hidden" name="project" value="{{ project }}">
-          <button type="submit" class="item">{{ icon("database") }}{{ index_project }}</button>
+          <button type="submit" class="item" role="menuitem">{{ icon("database") }}{{ index_project }}</button>
         </form>
-        <a class="item" href="{{ reset }}" hx-get="{{ reset }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("history") }}{{ reset_project }}</a>
-        <a class="item" href="{{ forget }}" hx-get="{{ forget }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("circle-x") }}{{ forget_project }}</a>
-        <a class="item" href="{{ delete }}" hx-get="{{ delete }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ delete_project }}</a>
-      </div>
-    </details>
+        <a class="item" role="menuitem" href="{{ reset }}" hx-get="{{ reset }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("history") }}{{ reset_project }}</a>
+        <a class="item" role="menuitem" href="{{ forget }}" hx-get="{{ forget }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("circle-x") }}{{ forget_project }}</a>
+        <a class="item" role="menuitem" href="{{ delete }}" hx-get="{{ delete }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("trash-2") }}{{ delete_project }}</a>
+    {% endcall %}
     </li>
     {% endfor %}
     {# A project whose folder has gone: nothing to open or delete, and
@@ -196,10 +205,7 @@
     {% set forget = "/projects/forget?project=" ~ (project | urlencode) %}
     <li class="row project missing">
       <div class="node top leaf missing">{{ icon("folder") }}<span class="name">{{ project }}</span><span class="count">{{ project_missing }}</span></div>
-      <details class="menu">
-        <summary class="menu-button" aria-label="{{ menu_for(project) }}">{{ icon("ellipsis") }}</summary>
-        <div class="menu-items"><a class="item" href="{{ forget }}" hx-get="{{ forget }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("circle-x") }}{{ forget_project }}</a></div>
-      </details>
+      {% call menu(menu_for(project), project) %}<a class="item" role="menuitem" href="{{ forget }}" hx-get="{{ forget }}" hx-target="#dialog" hx-swap="innerHTML">{{ icon("circle-x") }}{{ forget_project }}</a>{% endcall %}
     </li>
     {% endfor %}
     </ul>

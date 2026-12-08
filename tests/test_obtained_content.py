@@ -329,3 +329,37 @@ def test_a_pack_note_restored_after_a_hand_deletion_is_read_only_again(
     assert answered.exit_code == 0, answered.output
     assert note.md_path.exists()
     assert is_read_only(note.md_path)
+
+
+def test_corpus_copy_keeps_the_figures_the_document_links(corpus: Path):
+    """Trial 4.5 (#720): copying Pearson wrote one `.md` with its 8 image
+    links and none of the images, so every figure in the copy was a
+    placeholder. A JPEG's first bytes, never `b"png"` (#649)."""
+    import hashlib
+
+    from kennis.engine.corpus.document import read_document, write_document
+    from kennis.engine.corpus.ids import mint_id
+    from kennis.engine.corpus.schema import NoteFrontmatter, Source
+
+    jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
+    name = hashlib.sha256(jpeg).hexdigest()[:16] + ".jpg"
+    figured = write_document(
+        corpus / "notes" / "Figured.md",
+        frontmatter=NoteFrontmatter(
+            id=mint_id(set()),
+            title="Figured",
+            owner="user",
+            source=Source(origin="path:/figured.md", via="verbatim", format="markdown"),
+        ),
+        body=f"# Figured\n\n![A dish]({name})\n",
+        assets={name: jpeg},
+    )
+
+    answered = CliRunner().invoke(main, ["corpus", "copy", figured.id])
+
+    assert answered.exit_code == 0, answered.output
+    (copy,) = [one for one in notes_in(corpus) if one.id != figured.id]
+    copy = read_document(copy.md_path, collection="notes")
+    assert copy.md_path.parent != figured.md_path.parent
+    assert f"({name})" in copy.body
+    assert (copy.md_path.parent / name).read_bytes() == jpeg

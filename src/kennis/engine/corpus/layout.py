@@ -235,7 +235,11 @@ def unique_filename(base_name: str, taken: set[str]) -> str:
     its own parent directory classify as a wrapped document the next time
     something is added alongside it, hiding every sibling already there.
     """
-    if base_name not in taken and base_name != WRAPPED_DOCUMENT_FILENAME:
+    # Compared ignoring case: macOS and Windows keep a name's case and
+    # ignore it, so `Maths.md` beside `maths.md` is one file there, and a
+    # corpus made on Linux would not check out whole (#719).
+    folded = {name.casefold() for name in taken} | {WRAPPED_DOCUMENT_FILENAME}
+    if base_name.casefold() not in folded:
         return base_name
 
     dot_index = base_name.rfind(".")
@@ -248,6 +252,6 @@ def unique_filename(base_name: str, taken: set[str]) -> str:
     counter = 2
     while True:
         candidate = f"{stem} ({counter}){suffix}"
-        if candidate not in taken:
+        if candidate.casefold() not in folded:
             return candidate
         counter += 1

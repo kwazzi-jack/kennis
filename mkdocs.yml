@@ -120,4 +120,5 @@ nav:
       - Commands: reference/cli.md
       - Configuration: reference/configuration.md
       - Errors: reference/errors.md
+      - Known issues: reference/known-issues.md
       - Python API: reference/api.md

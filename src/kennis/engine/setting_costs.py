@@ -45,6 +45,9 @@ _COSTS: Final[dict[str, tuple[SettingCost, ...]]] = {
     "retrieval.default_top_k": ("next_search",),
     "retrieval.scores": ("next_search",),
     "retrieval.default_collections": ("next_search",),
+    # Read at each search; performance's reading ahead, at the next start.
+    "retrieval.index_memory": ("next_search",),
+    "retrieval.adaptive_minutes": ("next_search",),
     "chunking.size": ("rebuild",),
     # Sends a DOI and this address to Unpaywall, not a document's text, so
     # it is not `leaves_machine`; setting it is the asking (#475).

@@ -34,6 +34,9 @@ INPUT_TOKENS: Final[dict[tuple[str, str], int]] = {
     ("openai", "text-embedding-ada-002"): 8191,
     # Read from its tokenizer: `truncation.max_length` is 512.
     ("fastembed", "BAAI/bge-small-en-v1.5"): 512,
+    # Read from its tokenizer, 2026-12-07: `truncation.max_length` is 32768.
+    ("fastembed", "Qwen/Qwen3-Embedding-0.6B"): 32768,
+    ("fastembed", "Qwen/Qwen3-Embedding-0.6B-Q"): 32768,
 }
 
 type FitVerdict = Literal["fits", "dense-may-not-fit", "may-not-fit", "unknown"]

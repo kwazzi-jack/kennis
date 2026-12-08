@@ -270,3 +270,19 @@ def test_list_corpus_names_a_document_by_its_place(corpus: Path):
 
     assert "content.md" not in said
     assert "wrappedaaa  notes/calibration/Wrapped" in said
+
+
+def test_list_corpus_names_each_installed_pack(corpus: Path):
+    """Trial 16.1 (#724): `list_corpus` named collections, docs projects
+    and tags, and no pack, though `kennis pack list` and the window name
+    them - and an agent asked what a pack declares needs its id first."""
+    said = list_corpus()
+
+    lines = said.splitlines()
+    assert "packs:" in lines
+    assert "  alpha: 1.0.0" in [line.split(",")[0] for line in lines]
+
+
+def test_list_corpus_for_one_collection_names_no_packs(corpus: Path):
+    """A pack declares into several collections, so it belongs to none."""
+    assert "packs:" not in list_corpus("literature").splitlines()

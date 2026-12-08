@@ -32,9 +32,19 @@ collection and is not comparable between two.
 A `context` hit is the exception: it is a file location in the user's
 own repository, which you open with your native file tools.
 
+A search always answers with its nearest passages, whether or not any of
+them is about the question, so judge a hit by what it says, not by its
+rank or its band. When searching every collection, in more than one
+wording, finds nothing that answers the question, say that kennis may not
+hold it - never answer from general knowledge as though kennis had said
+it - and suggest the user add a source that would: a paper, a docs site,
+or a note.
+
 A passage shows a figure as a link and its caption. `figure` answers the
 image itself, for the links you name; call it only when seeing the figure
-matters, since an image costs far more to read than text.
+matters, since an image costs far more to read than text. A figure held
+at a site the user has not trusted is fetched only if they agree when kennis
+asks them; that decision is theirs, never yours.
 
 Call `list_corpus` when you need to know what a collection *contains*
 rather than what matches a query - which docs projects exist before

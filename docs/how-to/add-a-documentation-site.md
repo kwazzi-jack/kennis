@@ -141,8 +141,9 @@ Two limits apply, and both can be changed:
 --max-depth 5       # how many links away from the start; following links only
 ```
 
-A site with more pages than `--max-pages` is cut off at that number. Choose
-a narrower address or raise the limit.
+A site with more pages than `--max-pages` is cut off at that number, keeping
+the start page and the pages nearest it. Choose a narrower address or raise
+the limit.
 
 Some pages are never fetched. From a Sphinx site, its generated index and
 search pages. When following links, any address that names a file which is
@@ -195,10 +196,14 @@ menu in the tree.
 ## Which version a search uses
 
 **Each project has a current version, and a search uses it.** The current
-version is the one you added most recently, so adding 2.14 beside 2.12
-moves your searches to 2.14. An ordinary search therefore never returns the
-same passage twice from two versions. To see what is held, and to choose
-another:
+version is the highest version you hold, whatever order you added them in:
+adding 2.14 beside 2.12 moves your searches to 2.14, and adding 2.11 after
+them leaves them on 2.14. If you choose an older version as current, it
+stays current until you add one higher than any you hold. An ordinary
+search therefore never returns the same passage twice from two versions.
+Versions are ordered by their numbers, so 2.10 is above 2.9; a version
+named by a word, such as `latest` or `unversioned`, counts as above every
+number. To see what is held, and to choose another:
 
 ```
 kennis corpus version                    # every project, current marked
@@ -340,6 +345,8 @@ the same page in the other versions held, under **Also held**.
 |---|---|
 | far fewer pages than the site has | the address names a folder inside the manual; start from its root |
 | exactly `--max-pages` pages | the site is larger than the limit; raise it or narrow the address |
+| the add is refused because the address moves to another site | a crawl stays on the site it starts from; add the address the refusal names |
+| the add is refused because the address could not be reached | the host does not resolve or did not answer; check the address and the network |
 | "the page has no documentation in it" for every page | the site's theme is one kennis does not recognise yet; please report the address |
 | the add is refused because the address names no version | name one with `--version`, or in the Version field; `unversioned` for documentation that has none |
 | a page from `latest` is out of date | add the site again with `--refresh` |

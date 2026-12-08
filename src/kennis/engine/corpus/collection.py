@@ -160,27 +160,35 @@ class Collection:
         still known, and answering `DocumentNotFound` would send the reader
         looking for a document that exists.
         """
-        contents = self.contents()
-        for document in contents.documents:
-            if document.id == handle:
-                return document
-
-        for facts in contents.unreadable:
-            if facts.identifier == handle and facts.problem:
-                raise DocumentInvalid(facts.problem)
-
-        aliases = self._aliases_of(contents.documents)
-        resolved = aliases.get(handle) or aliases.get(handle.lower())
-        if resolved is not None:
-            for document in contents.documents:
-                if document.id == resolved:
-                    return document
-
-        raise DocumentNotFound(f"no document '{handle}' in the {self.name} collection")
+        return resolve_in(self.contents(), handle, collection=self.name)
 
     def remove(self, document: Document) -> None:
         """Delete one document and its assets."""
         remove_document(document)
+
+
+def resolve_in(
+    contents: CollectionContents, handle: str, *, collection: str
+) -> Document:
+    """The document `handle` addresses among `contents`, by identifier or by
+    alias: `Collection.resolve`'s rule, for a reader holding a walk already
+    (`holdings.held_contents`)."""
+    for document in contents.documents:
+        if document.id == handle:
+            return document
+
+    for facts in contents.unreadable:
+        if facts.identifier == handle and facts.problem:
+            raise DocumentInvalid(facts.problem)
+
+    aliases = Collection._aliases_of(contents.documents)
+    resolved = aliases.get(handle) or aliases.get(handle.lower())
+    if resolved is not None:
+        for document in contents.documents:
+            if document.id == resolved:
+                return document
+
+    raise DocumentNotFound(f"no document '{handle}' in the {collection} collection")
 
 
 def _alias_keys(document: Document) -> list[str]:
@@ -205,6 +213,10 @@ def _alias_keys(document: Document) -> list[str]:
             frontmatter.bib.arxiv_id or "",
             frontmatter.bib.doi or "",
             frontmatter.bib.bibcode or "",
+            frontmatter.bib.local or "",
+            # The identifier as it was given, prefix and all - `local:<name>`,
+            # `arxiv:<id>` - since that is what the reader typed to add it.
+            frontmatter.id_from or "",
         ]
     elif isinstance(frontmatter, DocsFrontmatter):
         docs = frontmatter.docs

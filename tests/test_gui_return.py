@@ -202,3 +202,63 @@ def test_a_removal_on_the_activity_page_offers_to_put_back_what_it_took(
     assert status in (200, 303)
     assert titles(corpus) == ["kept", "later"]
     assert latest(corpus) == "restore"
+
+
+# ---------------------------------------------------------------------------
+# Each is a task in Activity, as the command line's are (#733)
+# ---------------------------------------------------------------------------
+
+
+def task_rows(client: TestClient) -> list[str]:
+    """The task list's rows, as text, newest first."""
+    activity = soup_of(client.get("/activity").text)
+    return [
+        " ".join(link.find_parent("tr").get_text(" ").split())
+        for link in activity.select('a[href^="/job/"]')
+        if link.find_parent("tr") is not None
+    ]
+
+
+def test_a_removal_from_the_tree_is_listed_as_a_task(corpus: Path, client: TestClient):
+    """Trial 10.9: the history held the 17:45 removal and the task list did
+    not, because the window ran it inside the request."""
+    submitted(client, removal_form(client, "kept", htmx=True), htmx=True)
+
+    rows = task_rows(client)
+    assert rows, "the window's removal is not a task"
+    assert "Removed kept" in rows[0]
+
+
+def test_putting_back_is_listed_as_a_task(corpus: Path, client: TestClient):
+    submitted(client, removal_form(client, "kept"))
+    put_back = changes_rows(client)[0].select_one("form.put-back")
+    assert isinstance(put_back, Tag)
+
+    submitted(client, put_back)
+
+    assert "Put back kept" in task_rows(client)[0]
+
+
+def test_a_return_is_listed_as_a_task(corpus: Path, client: TestClient):
+    link = return_link(changes_rows(client)[1])
+    assert link is not None
+    form = soup_of(client.get(str(link["href"])).text).select_one("form.return-corpus")
+    assert isinstance(form, Tag)
+
+    submitted(client, form)
+
+    assert "Returned" in task_rows(client)[0]
+
+
+def test_a_refused_removal_is_listed_as_failed(corpus: Path, client: TestClient):
+    from kennis.gui import words
+
+    form = removal_form(client, "kept")
+    for field in form.select('input[name="document"]'):
+        field["value"] = "nosuchdocument"
+
+    submitted(client, form)
+
+    (row,) = task_rows(client)
+    assert words.JOB_FAILED in row
+    assert titles(corpus) == ["kept", "later"]

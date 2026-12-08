@@ -556,6 +556,12 @@ def empty_site() -> httpx.Client:
                 text='<?xml version="1.0"?><urlset></urlset>',
                 headers={"content-type": "application/xml"},
             )
+        if request.url == httpx.URL(BASE):
+            # The start page answers, as astropy's did: a start page that
+            # does not is refused as unreached instead (#721).
+            return httpx.Response(
+                200, text=a_page("Overview"), headers={"content-type": "text/html"}
+            )
         return httpx.Response(404)
 
     return httpx.Client(transport=httpx.MockTransport(handler))

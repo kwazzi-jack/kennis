@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Final, Literal
 from urllib.parse import unquote, urlparse
 
+from kennis.engine.literature.entry_types import entry_type_of_bibtex
+
 # Post-2007 arXiv identifiers: YYMM.NNNN to the end of 2014 and YYMM.NNNNN
 # from January 2015, with an optional version suffix. **The month decides
 # the length**, and accepting either length for any month made every
@@ -232,6 +234,9 @@ class BibEntry:
     # local PDF. Followed when present, so a `.bib` export doubles as a batch
     # of documents to ingest.
     file_path: str | None = None
+    # The record's type as biblatex names it, None when biblatex has no such
+    # type (#728). Read and discarded before.
+    entry_type: str | None = None
 
 
 # A record: its type, its key and the rest up to the next record. **The key
@@ -400,9 +405,36 @@ def parse_bibtex(text: str) -> list[BibEntry]:
                 doi=normalize_doi(doi_field) if doi_field else None,
                 arxiv_id=arxiv_id,
                 file_path=_file_path_of(fields.get("file")),
+                entry_type=entry_type_of_bibtex(entry_type),
             )
         )
     return entries
+
+
+# A paper with no published identifier, named by its reader (#727):
+# `local:<name>`. Lowercase letters and digits in runs joined by single
+# hyphens, so the name goes unchanged into `id_from`, the frontmatter and a
+# shell, and two spellings of one name cannot be two papers.
+LOCAL_PREFIX: Final = "local:"
+_LOCAL_NAME: Final = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def local_name_if_given(identifier: str) -> str | None:
+    """The name in `local:<name>`, None for anything not written so, and
+    refused when it is written so and the name is not one."""
+    from kennis.engine.errors import InputError
+
+    if not identifier.strip().lower().startswith(LOCAL_PREFIX):
+        return None
+    name = identifier.strip()[len(LOCAL_PREFIX) :]
+    if _LOCAL_NAME.fullmatch(name):
+        return name
+    raise InputError(
+        f"'{name}' cannot be a local identifier: write it in lowercase "
+        "letters and digits, joined by single hyphens, such as "
+        "local:welman-phd-proposal",
+        resolution="kennis corpus add --help",
+    )
 
 
 def _file_path_of(file_field: str | None) -> str | None:

@@ -39,6 +39,7 @@ EXPECTED_KINDS: list[tuple[str, str, str]] = [
     ("/index", "collection", "segmented"),
     ("/remember", "target", "segmented"),
     ("/add?kind=file", "collection", "segmented"),
+    ("/add?kind=paper", "entry_type", "dropdown"),
     ("/add?kind=group", "collection-1", "segmented"),
 ]
 

@@ -41,7 +41,9 @@ from kennis.engine.refusals import (
     SamePage,
     SamePaper,
     ShippedTwice,
+    SiteUnreached,
     SymlinkSkipped,
+    UnknownPaper,
     UnsupportedFormat,
 )
 from kennis.render.refusals import (
@@ -82,6 +84,12 @@ EVERY_REFUSAL: list[Refusal] = [
     IdentifierNeeded(named="/tmp/paper.pdf"),
     NameTaken(named="/tmp/a.pdf", copy="files/literature/a.pdf"),
     ShippedTwice(path="files/", other="files/notes/a.md"),
+    SiteUnreached(address="https://docs.example.org/", moved_to="https://example.org/"),
+    SiteUnreached(address="https://docs.example.org/", status=503),
+    UnknownPaper(named="2511.99999", arxiv_id="2511.99999"),
+    SiteUnreached(
+        address="https://example.invalid/", problem="Name or service not known"
+    ),
     NotPortable(
         named="VASTER: the pipeline.pdf",
         path="files/literature/VASTER: the pipeline.pdf",

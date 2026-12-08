@@ -53,9 +53,9 @@ def fields_of(form: Tag, **typed: str) -> dict[str, list[str]]:
 
 
 def tag_button_for(page: BeautifulSoup, link: str) -> str:
-    """The address of the tag entry in the bookmark tab of the card whose
-    link is `link` (#627)."""
-    for control in page.select("li.hit .bookmark-items a[href^='/tags/add']"):
+    """The address of the tag entry in the menu of the card whose link is
+    `link` (#627, #739)."""
+    for control in page.select("li.hit .hit-head details.menu a[href^='/tags/add']"):
         address = str(control["href"])
         if parse_qs(urlsplit(address).query).get("link") == [link]:
             return address
@@ -92,9 +92,9 @@ def test_the_dialog_offers_the_tags_in_use(corpus: Path):
 
     dialog = page_of(client, f"/tags/add?link={link_to(PAPER_ID, None)}")
 
-    assert [str(option["value"]) for option in dialog.select("datalist option")] == [
-        "to-read"
-    ]
+    assert [
+        str(box["value"]) for box in dialog.select(".tag-picker input[type=checkbox]")
+    ] == ["to-read"]
 
 
 def test_a_name_with_a_space_is_refused_and_nothing_written(corpus: Path):

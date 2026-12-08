@@ -110,7 +110,7 @@ class BuildReport:
     elapsed_seconds: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class LoadedIndex:
     """An index read back from disk, ready to be searched."""
 
@@ -233,7 +233,7 @@ def _publish(
     """
     cache = VectorCache(root=collection_root / _CACHE_DIR, binding=binding)
     matrix, embedded = _vectors_for(
-        chunked, binding, cache, embedder, embed_batch_size, events
+        loader.name, chunked, binding, cache, embedder, embed_batch_size, events
     )
 
     index_id = index_id_for(binding)
@@ -480,6 +480,7 @@ def _refuse_if_empty(
 
 
 def _vectors_for(
+    collection: str,
     chunked: Sequence[_Chunked],
     binding: Binding,
     cache: VectorCache,
@@ -527,6 +528,7 @@ def _vectors_for(
                 embedder=active,
                 batch_size=batch_size,
                 events=events,
+                role="document",
             )
             cache.put(document.id, digest, block)
             blocks.append(block)
@@ -540,6 +542,7 @@ def _vectors_for(
             Diagnostic(
                 severity=Severity.WARNING,
                 detail=PassagesCutShort(
+                    collection=collection,
                     model=binding.model.model,
                     limit=fitting.limit or 0,
                     count=fitting.cut,

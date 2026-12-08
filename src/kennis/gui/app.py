@@ -103,7 +103,8 @@ def content_policy(request: Request) -> str:
       its stylesheet inline (the server is gone when it arrives);
     - images from here and `data:`; from anywhere only on the page the
       reader asked to load them on (`images=on`, #420's "nothing fetched on
-      the reader's behalf"); and on a document's page, over HTTPS from the
+      the reader's behalf", or a document whose figures the reader chose
+      to load, #734); and on a document's page, over HTTPS from the
       hosts the reader named in `figures.trusted_hosts` (#660). The renderer
       draws a trusted figure and this admits it: each needs the other;
     - no frame may hold it, so another page on loopback cannot dress it up
@@ -113,7 +114,11 @@ def content_policy(request: Request) -> str:
     if request.url.path.startswith(_DOCUMENT_PAGES):
         for host in sorted(trusted_figure_hosts()):
             images += f" https://{host}"
-    if request.query_params.get("images") == "on":
+    # The page decides, for a document whose figures the reader chose to
+    # load (#734): only its route can know, and it answers before this runs.
+    if request.query_params.get("images") == "on" or getattr(
+        request.state, "remote_figures", False
+    ):
         images += " http: https:"
     return "; ".join(
         (

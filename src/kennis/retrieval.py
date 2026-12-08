@@ -28,7 +28,6 @@ from kennis.engine.context.groups import (
 )
 from kennis.engine.context.projects import project_names
 from kennis.engine.corpus.collection import Collection
-from kennis.engine.corpus.layout import index_root
 from kennis.engine.docs.versions import excluded_versions, project_versions
 from kennis.engine.errors import (
     ContextNotFound,
@@ -140,13 +139,15 @@ def index_for(context: Context, collection: str, *, bundle: Path | None) -> Load
     project, where the context scope has no index to give.
     """
     from kennis.engine.context.index import load_bundle_index
-    from kennis.engine.rag.index import load_index
+    from kennis.held_indexes import corpus_index
 
     if collection == CONTEXT_COLLECTION:
         if bundle is None:
             raise ContextNotFound
         return load_bundle_index(bundle)
-    return load_index(index_root(context.corpus_root), collection)
+    # Kept between searches as `retrieval.index_memory` says (#9): reading
+    # one is most of a search's time.
+    return corpus_index(context, collection)
 
 
 def mode_for(context: Context, index: LoadedIndex, collection: str) -> Mode:
@@ -1032,18 +1033,30 @@ def _load(
     resolutions, which is why each raises its own error.
     """
     from kennis.engine.context.index import load_bundle_index
-    from kennis.engine.rag.index import load_index
+    from kennis.held_indexes import corpus_index
 
     try:
         if name == CONTEXT_COLLECTION:
             if bundle is None:
                 raise ContextNotFound
             return load_bundle_index(bundle)
-        return load_index(index_root(context.corpus_root), name)
+        return corpus_index(context, name)
     except (NothingToIndex, ContextNotFound):
-        if named:
-            raise
-        return None
+        if not named:
+            return None
+        if (
+            name != CONTEXT_COLLECTION
+            and not Collection(root=context.corpus_root, name=name).contents().documents
+        ):
+            # An index is not the way out of an empty collection: `corpus
+            # index` answers only that there is nothing to index (trial
+            # 6.9, #726).
+            raise NothingToIndex(
+                f"the {name} collection holds no documents, so there is "
+                "nothing in it to search",
+                resolution="kennis corpus add --help",
+            ) from None
+        raise
 
 
 def _why_skipped(

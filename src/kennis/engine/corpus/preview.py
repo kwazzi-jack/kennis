@@ -40,12 +40,14 @@ from kennis.engine.docs.versions import version_in_address
 from kennis.engine.errors import InputError
 from kennis.engine.literature.citekeys import derive_citekey, unique_citekey
 from kennis.engine.literature.identifiers import (
+    LOCAL_PREFIX,
     PaperIdentifier,
     identifier_if_reference,
+    local_name_if_given,
 )
-from kennis.engine.literature.metadata import lookup_arxiv_metadata
+from kennis.engine.literature.metadata import UnknownToArxiv, lookup_arxiv_metadata
 from kennis.engine.literature.unpaywall import open_copy_of
-from kennis.engine.refusals import NoPublisherText, SamePaper
+from kennis.engine.refusals import NoPublisherText, SamePaper, UnknownPaper
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,9 +71,14 @@ class PaperPreview:
     year: str | None = None
     citekey: str | None = None
     held_title: str | None = None
-    refusal: SamePaper | NoPublisherText | None = None
+    refusal: SamePaper | NoPublisherText | UnknownPaper | None = None
     # The published open copy Unpaywall named, which the add would fetch.
     open_copy: str | None = None
+    # A `local:<name>` the reader gave (#727): their own paper, described by
+    # them alone, so nobody is asked. `local_refused` is the add's refusal
+    # of a name written wrongly.
+    local_name: str | None = None
+    local_refused: str | None = None
 
 
 def preview_paper(
@@ -93,6 +100,20 @@ def preview_paper(
         return PaperPreview(asked=asked)
     if Path(candidate).expanduser().is_file():
         return PaperPreview(asked=asked, is_file=True)
+    try:
+        local = local_name_if_given(candidate)
+    except InputError as refused:
+        return PaperPreview(asked=asked, local_refused=str(refused))
+    if local is not None:
+        record = Uniqueness.of(collection)
+        held = record.identities.get(f"{LOCAL_PREFIX}{local}")
+        return PaperPreview(
+            asked=asked,
+            local_name=local,
+            citekey=citekey,
+            held_title=None if held is None else record.titles.get(held),
+            refusal=None if held is None else SamePaper(document_id=held),
+        )
     recognised = identifier_if_reference(candidate)
     if recognised is None:
         return PaperPreview(asked=asked, is_address=looks_like_url(candidate))
@@ -142,6 +163,14 @@ def preview_paper(
         )
 
     metadata = lookup_arxiv_metadata(recognised.value, client=client)
+    if isinstance(metadata, UnknownToArxiv):
+        return PaperPreview(
+            asked=asked,
+            recognised=recognised,
+            looked_up=True,
+            citekey=citekey,
+            refusal=UnknownPaper(named=asked, arxiv_id=recognised.value),
+        )
     if metadata is None:
         return PaperPreview(
             asked=asked, recognised=recognised, looked_up=True, citekey=citekey

@@ -18,6 +18,7 @@ from kennis.engine.literature import metadata as metadata_module
 from kennis.engine.literature.citekeys import derive_citekey
 from kennis.engine.literature.metadata import (
     PaperMetadata,
+    UnknownToArxiv,
     lookup_arxiv_metadata,
     lookup_doi_metadata,
 )
@@ -247,8 +248,32 @@ def test_an_abs_page_without_a_title_is_nothing():
     assert lookup_arxiv_metadata("1101.1764", client=client) is None
 
 
-def test_a_missing_abs_page_is_nothing_rather_than_an_error():
+def test_a_missing_abs_page_says_arxiv_has_no_such_paper():
+    """404 is arXiv's answer for an identifier it has no paper by ("Article
+    identifier not recognized"), and was read as no answer at all, so a
+    paper that does not exist was reported as arXiv not answering (trial
+    12.6, #723)."""
     client, _ = arxiv_with(atom_status=406, abs_status=404)
+
+    assert lookup_arxiv_metadata("2511.99999", client=client) == UnknownToArxiv(
+        arxiv_id="2511.99999"
+    )
+
+
+def test_an_abs_page_answering_another_error_is_no_answer():
+    """Only the 404 says the paper does not exist; arXiv busy says nothing
+    about it."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # `arxiv_with` answers robots.txt with the page's status, and a 503
+        # there forbids the abs page before it is asked.
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if request.url.host == "export.arxiv.org":
+            return httpx.Response(406)
+        return httpx.Response(503, text=ABS_PAGE, headers={"content-type": "text/html"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
 
     assert lookup_arxiv_metadata("1101.1764", client=client) is None
 
@@ -349,6 +374,17 @@ def test_a_doi_is_described_by_its_registry_through_doi_org():
     [request] = seen
     assert str(request.url) == "https://doi.org/10.1017/pasa.2025.10128"
     assert request.headers["accept"] == "application/vnd.citationstyles.csl+json"
+
+
+def test_the_registry_s_type_is_named_as_biblatex_names_it():
+    """#728. The recorded answers carry no `type`; Crossref's real one for
+    this DOI is `article-journal`."""
+    answer = {**CROSSREF_CSL, "type": "article-journal"}
+
+    metadata = lookup_doi_metadata("10.1017/pasa.2025.10128", client=registry(answer))
+
+    assert metadata is not None
+    assert metadata.entry_type == "article"
 
 
 def test_the_year_is_the_issue_s_and_else_when_it_was_issued():

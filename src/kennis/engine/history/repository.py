@@ -287,6 +287,17 @@ class Repository:
         # hand-made commit stored.
         return text.replace("\r\n", "\n")
 
+    def last_change(self, path: str) -> str | None:
+        """The last commit that touched `path`, a file or a directory, or
+        None when none did.
+
+        A removal, an edit and an add back are each a commit touching the
+        document's files, so this differs after any of them (#734).
+        """
+        self._require_repository()
+        result = git(["log", "-1", "--format=%H", "--", path], cwd=self.root)
+        return (result.stdout.strip() or None) if result.ok else None
+
     def holds(self, commit: str, path: str) -> bool:
         """Whether `commit` has a file at `path`, read or unreadable.
 
