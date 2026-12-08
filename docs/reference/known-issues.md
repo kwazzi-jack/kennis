@@ -179,11 +179,6 @@ menu.
 Removing the last document of a group leaves its folder. Only a pack's
 removals tidy empty groups away.
 
-### The documentation version added last is the one searched {#docs-version}
-
-Adding an older version of a documentation site after a newer one makes
-the older one current. Add the version you want searched last.
-
 ## Adding
 
 ### A `**` pattern includes hidden folders {#hidden-folders}

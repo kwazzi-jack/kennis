@@ -8,8 +8,13 @@ fact.
 Each project has a *current* version, which a search uses unless it is told
 otherwise. It is recorded in `docs/<project>/.current` - a dotfile, so the
 walk that finds documents skips it, and inside the corpus, so it is history
-like the pages are. With no record, or one naming a version not held, the
-current version is the one fetched most recently.
+like the pages are. It is the highest version held (Brian, 2026-12-08,
+#732): adding a version makes it current only when it is the highest held,
+so adding 2.11 beside 2.12 leaves 2.12 searched, and a reader's choice of
+an older version stands until a higher one than any held arrives. With no
+record, or one naming a version not held, the highest version held is
+current. The order is `version_order`'s, which puts a word such as
+`latest` or `unversioned` above every number.
 """
 
 from __future__ import annotations
@@ -90,6 +95,19 @@ def current_version_file(docs_root: Path, project: str) -> Path:
 
 def make_current(docs_root: Path, project: str, version: str) -> None:
     replace_file(current_version_file(docs_root, project), f"{version}\n")
+
+
+def make_current_if_highest(docs_root: Path, project: str, version: str) -> None:
+    """Make `version`, just added, current when it is the highest version
+    the project holds, so a reader's choice of an older version stands
+    until a version above every other arrives."""
+    held = [
+        child.name
+        for child in (docs_root / project).iterdir()
+        if child.is_dir() and not child.name.startswith(".")
+    ]
+    if version_order(version) >= max(map(version_order, held)):
+        make_current(docs_root, project, version)
 
 
 def project_versions(docs_root: Path) -> dict[str, ProjectVersions]:
@@ -264,23 +282,7 @@ def _current_of(project_dir: Path, held: tuple[str, ...]) -> str:
         named = ""
     if named in held:
         return named
-    return max(held, key=lambda version: _newest_fetch(project_dir / version))
-
-
-def _newest_fetch(version_dir: Path) -> str:
-    """The latest `source.at` among a version's pages, as ISO text, which
-    orders as time does; empty when none says."""
-    newest = ""
-    for location in iter_documents(version_dir):
-        try:
-            mapping, _ = split_frontmatter(location.md_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
-            continue
-        source = mapping.get("source")
-        at = source.get("at") if isinstance(source, dict) else None
-        if at is not None and str(at) > newest:
-            newest = str(at)
-    return newest
+    return max(held, key=version_order)
 
 
 def version_order(version: str) -> tuple[tuple[int, int | str], ...]:
@@ -301,6 +303,7 @@ __all__ = [
     "current_version_file",
     "excluded_versions",
     "make_current",
+    "make_current_if_highest",
     "pages_of_version",
     "project_versions",
     "removed_version",

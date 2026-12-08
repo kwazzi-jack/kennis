@@ -103,7 +103,7 @@ from kennis.engine.docs.sites import (
 from kennis.engine.docs.versions import (
     UNVERSIONED,
     checked_version,
-    make_current,
+    make_current_if_highest,
     project_versions,
     version_in_address,
 )
@@ -2611,7 +2611,7 @@ def _write_page(
     )
     record.paths[document_id] = document.md_path
     if first_of_version and page.version is not None:
-        make_current(collection.path, page.project, page.version)
+        make_current_if_highest(collection.path, page.project, page.version)
     return document_id, document.md_path
 
 

@@ -196,10 +196,14 @@ menu in the tree.
 ## Which version a search uses
 
 **Each project has a current version, and a search uses it.** The current
-version is the one you added most recently, so adding 2.14 beside 2.12
-moves your searches to 2.14. An ordinary search therefore never returns the
-same passage twice from two versions. To see what is held, and to choose
-another:
+version is the highest version you hold, whatever order you added them in:
+adding 2.14 beside 2.12 moves your searches to 2.14, and adding 2.11 after
+them leaves them on 2.14. If you choose an older version as current, it
+stays current until you add one higher than any you hold. An ordinary
+search therefore never returns the same passage twice from two versions.
+Versions are ordered by their numbers, so 2.10 is above 2.9; a version
+named by a word, such as `latest` or `unversioned`, counts as above every
+number. To see what is held, and to choose another:
 
 ```
 kennis corpus version                    # every project, current marked
