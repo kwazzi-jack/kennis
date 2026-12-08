@@ -20,7 +20,6 @@ in the same sweep as these and none of which is skipped.
 from __future__ import annotations
 
 import os
-import sys
 
 import pytest
 
@@ -89,17 +88,7 @@ NO_TELEMETRY_QUEUE = (
     "on a Windows machine (#687)"
 )
 
-# Only glibc keeps freed memory until asked for it with `malloc_trim`, and
-# only Linux has `/proc/self/statm` to read the process's resident memory
-# from. macOS's and Windows' allocators return memory by their own rules,
-# and kennis asks nothing of them there (#747).
-NO_MALLOC_TRIM = (
-    "only Linux's glibc has malloc_trim, and only Linux has /proc/self/statm "
-    "to read resident memory from; kennis asks nothing elsewhere (#747)"
-)
-
 _WINDOWS = os.name == "nt"
-_LINUX = sys.platform.startswith("linux")
 
 needs_a_posix_shell = pytest.mark.skipif(_WINDOWS, reason=NO_POSIX_SHELL)
 needs_arrow_filenames = pytest.mark.skipif(_WINDOWS, reason=NO_ARROW_IN_A_FILENAME)
@@ -107,7 +96,6 @@ needs_file_modes = pytest.mark.skipif(_WINDOWS, reason=NO_FILE_MODES)
 needs_a_file_limit = pytest.mark.skipif(_WINDOWS, reason=NO_FILE_LIMIT)
 needs_unportable_filenames = pytest.mark.skipif(_WINDOWS, reason=NO_UNPORTABLE_FILENAME)
 needs_a_telemetry_queue = pytest.mark.skipif(_WINDOWS, reason=NO_TELEMETRY_QUEUE)
-needs_malloc_trim = pytest.mark.skipif(not _LINUX, reason=NO_MALLOC_TRIM)
 
 # What `test_platforms.py` iterates. A marker missing from here is one
 # nothing checks, so the guard asserts this names every marker the module
@@ -118,7 +106,6 @@ MARKERS = (
     needs_a_telemetry_queue,
     needs_arrow_filenames,
     needs_file_modes,
-    needs_malloc_trim,
     needs_unportable_filenames,
 )
 
@@ -127,7 +114,6 @@ __all__ = [
     "NO_ARROW_IN_A_FILENAME",
     "NO_FILE_LIMIT",
     "NO_FILE_MODES",
-    "NO_MALLOC_TRIM",
     "NO_POSIX_SHELL",
     "NO_TELEMETRY_QUEUE",
     "NO_UNPORTABLE_FILENAME",
@@ -136,6 +122,5 @@ __all__ = [
     "needs_a_telemetry_queue",
     "needs_arrow_filenames",
     "needs_file_modes",
-    "needs_malloc_trim",
     "needs_unportable_filenames",
 ]

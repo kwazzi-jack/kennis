@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -28,7 +29,6 @@ from kennis.engine.setting_costs import costs_of
 from kennis.engine.settings import Settings
 from kennis.engine.setup import every_question
 from kennis.held_indexes import HeldIndexes, read_ahead, return_freed_memory
-from platforms import needs_malloc_trim
 
 # Written by hand (#373): Brian's defaults.
 DEFAULT_MODE = "adaptive"
@@ -318,11 +318,18 @@ def resident_megabytes() -> float:
     return pages * os.sysconf("SC_PAGE_SIZE") / 1e6
 
 
-@needs_malloc_trim
 def test_giving_back_returns_freed_memory_to_the_system() -> None:
     """The real call, not a stand-in: blocks too big for Python's own
     small-object allocator come from glibc's heap, and one kept after them
-    holds the heap's top, so glibc returns nothing by itself."""
+    holds the heap's top, so glibc returns nothing by itself.
+
+    Only Linux's glibc keeps freed memory until asked, and only Linux has
+    `/proc/self/statm` to measure it by. Elsewhere kennis asks nothing, so
+    what is asserted there is that the call is harmless - not a skip,
+    which `test_platforms.py` allows only for what Windows cannot do."""
+    if not sys.platform.startswith("linux"):
+        return_freed_memory()
+        return
     blocks = [bytes(2048) for _ in range(60_000)]
     keeper = bytes(2048)
     del blocks

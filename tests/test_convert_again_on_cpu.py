@@ -28,6 +28,7 @@ from kennis.engine.corpus.converters import (
 from kennis.engine.corpus.schema import SourceFormat
 from kennis.engine.errors import ConversionFailed, GraphicsCardFailed
 from kennis.engine.refusals import NothingConverted
+from kennis.engine.shell import quoted_for_this_shell
 from kennis.gui.repairs import CONVERT_ON_CPU, repairs_for
 from kennis.render.refusals import remedies_for_refusal
 
@@ -175,9 +176,11 @@ def on_card(path: str = "/papers/Thompson et al.pdf") -> NothingConverted:
 def test_the_command_line_prints_the_add_on_the_cpu() -> None:
     (command,) = remedies_for_refusal(on_card())
 
+    # Quoted for the shell it is printed in: single quotes on POSIX,
+    # double on Windows.
     assert command == (
         "kennis corpus add --collection literature --group textbooks "
-        "--device cpu '/papers/Thompson et al.pdf'"
+        f"--device cpu {quoted_for_this_shell('/papers/Thompson et al.pdf')}"
     )
 
 
