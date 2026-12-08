@@ -19,7 +19,7 @@ def names_posted(form: PostedForm, field: str) -> tuple[str, ...]:
     out. A name both ticked and typed is one name."""
     return tuple(
         dict.fromkeys(
-            tag_name(part)
+            tag_name(part.strip())
             for value in form.getlist(field)
             for part in str(value).split(",")
             if part.strip()

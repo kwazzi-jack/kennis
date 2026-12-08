@@ -13,11 +13,13 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup, Tag
 from fastapi.testclient import TestClient
+from starlette.datastructures import FormData
 
 from annotating import ANNOTATIONS, tagged
 from kennis.context import existing_corpus
 from kennis.engine.annotations import read_annotations
 from kennis.engine.tags import TAG_COLOURS, colour_of
+from kennis.gui.picking import names_posted
 from kennis.gui.tagged import pane_tags
 from kennis.links import link_to
 from test_cli_tags import PAPER_ID, SOLVING, chunk_holding, indexed_paper, run
@@ -48,9 +50,14 @@ def posted(
     typed: str = "",
     colour: str | None = None,
     comment: str | None = None,
+    written: bool = True,
 ) -> str:
     """`form` as a reader posts it: the boxes ticked, the field typed in,
-    a colour from the check's answer, and the comment box as left."""
+    a colour from the check's answer, and the comment box as left.
+
+    `written` asserts the answer says the write was made, so a refusal
+    after the tags were written (a colour refused, say) cannot pass as
+    a success that merely changed nothing."""
     field = form.select_one("input[type=text].tag-names")
     assert field is not None
     name = str(field["name"])
@@ -69,6 +76,8 @@ def posted(
         sent["colour"] = [colour]
     answer = client.post(str(form["action"]), data=sent, headers={"HX-Request": "true"})
     assert answer.status_code == 200, answer.text
+    said = BeautifulSoup(answer.text, "html.parser").select_one("p.role-added")
+    assert (said is not None) == written, answer.text
     return answer.text
 
 
@@ -143,7 +152,7 @@ def test_a_name_ticked_and_typed_is_written_once(corpus: Path) -> None:
 def test_nothing_ticked_or_typed_is_refused(corpus: Path) -> None:
     client = opened()
 
-    answer = posted(client, tag_form(client, dialog_address(corpus)))
+    answer = posted(client, tag_form(client, dialog_address(corpus)), written=False)
 
     assert "no tag was named" in answer
     assert not (corpus / ANNOTATIONS).exists()
@@ -203,6 +212,19 @@ def test_a_refused_name_is_said_with_the_engine_s_words(corpus: Path) -> None:
     assert answer.select("input[name=colour]") == []
 
 
+def test_a_refusal_quotes_the_name_without_the_space_after_its_comma(
+    corpus: Path,
+) -> None:
+    client = opened()
+
+    answer = checked(
+        client, tag_form(client, dialog_address(corpus)), "fresh, phase calibration"
+    )
+
+    (refusal,) = answer.select(".tag-refused")
+    assert refusal.get_text(strip=True).startswith("'phase calibration'")
+
+
 def test_an_empty_field_is_answered_with_nothing(corpus: Path) -> None:
     client = opened()
 
@@ -229,17 +251,20 @@ def test_a_new_tag_takes_the_colour_chosen(corpus: Path) -> None:
 def test_a_colour_never_recolours_a_tag_already_in_use(corpus: Path) -> None:
     run("tag", "to-read", PAPER_ID)
     before = shown_colour("to-read")
+    # A fixture assumption: chosen equal to to-read's own colour, a
+    # recolouring would change nothing anyone could see.
+    assert before != "teal", "the fixture no longer exercises the case"
     client = opened()
 
     posted(
         client,
         tag_form(client, dialog_address(corpus)),
         typed="to-read, fresh",
-        colour="pink",
+        colour="teal",
     )
 
     assert shown_colour("to-read") == before
-    assert shown_colour("fresh") == colour_of("fresh", {"fresh": "pink"})
+    assert shown_colour("fresh") == colour_of("fresh", {"fresh": "teal"})
 
 
 def test_auto_leaves_a_new_tag_its_name_s_colour(corpus: Path) -> None:
@@ -361,3 +386,9 @@ def test_a_tag_ticked_in_the_annotate_dialog_is_written(corpus: Path) -> None:
     assert len(tagged(corpus)["to-read"]) == 2
     assert len(tagged(corpus)["fresh"]) == 1
     assert shown_colour("fresh") == colour_of("fresh", {"fresh": "blue"})
+
+
+def test_a_name_ticked_and_typed_is_one_name() -> None:
+    form = FormData([("names", "to-read"), ("names", "To-Read, fresh, ,")])
+
+    assert names_posted(form, "names") == ("to-read", "fresh")

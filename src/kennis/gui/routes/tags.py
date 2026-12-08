@@ -135,7 +135,7 @@ def check_tag_names(request: Request, names: str = "", tags: str = "") -> HTMLRe
         if not part.strip():
             continue
         try:
-            name = tag_name(part)
+            name = tag_name(part.strip())
         except KennisError as error:
             refused.append(str(error))
             continue
