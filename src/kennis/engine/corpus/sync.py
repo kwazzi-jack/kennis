@@ -1264,6 +1264,9 @@ class _NoteContent:
     title: str
     body: str
     format: SourceFormat
+    # The converter's, for a shipped file that was converted
+    # (`source.quality`); None for one read as it is.
+    quality: str | None = None
 
 
 # A shipped file read as it is, frontmatter and all. Anything else a pack
@@ -1296,6 +1299,7 @@ def _content_of(
             or entry.url,
             body=converted.markdown,
             format=converted.format,
+            quality=converted.quality,
         )
     # A content declaration always has one; only a paper, a documentation
     # project or a note declared by address, which a fetch resolves, does not.
@@ -1310,6 +1314,7 @@ def _content_of(
             or title_for(converted.markdown),
             body=converted.markdown,
             format=converted.format,
+            quality=converted.quality,
         )
     content = declaration.store_path.read_text(encoding="utf-8")
     shipped, body = split_frontmatter(content)
@@ -1345,6 +1350,7 @@ def _written(
             format=content.format,
             origin=f"{ORIGIN_SCHEME}{declaration.pack_id}/{declaration.address}",
             sha256=content_digest(content.body.encode("utf-8")),
+            quality=content.quality,
         ),
         title=content.title,
         group=group,
@@ -1379,6 +1385,7 @@ def _rewritten(
             format=content.format,
             sha256=content_digest(content.body.encode("utf-8")),
             pack_sha256=declaration.digest,
+            quality=content.quality,
         ),
         id_from=document.frontmatter.id_from,
     )

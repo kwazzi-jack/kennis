@@ -564,6 +564,11 @@ source:
   pack_sha256: <the file in the store>
 ```
 
+A file kennis converted, such as a PDF the pack ships, also records the
+quality it was converted at, in the converter's own name for it (MinerU's
+tier: `flash`, `basic` or `standard`), as `quality: standard`. A document
+nothing converted has no `quality`.
+
 The address is recorded rather than read off the filename, because a
 corpus document's filename comes from its title. Without it a sync could
 not find the document it wrote last time and would add a second copy on
