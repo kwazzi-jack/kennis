@@ -629,7 +629,9 @@ def verdict_word(name: str) -> str:
     return name
 
 
-def describe_sync(counts: dict[Verdict, int], *, noun: str = "file") -> str:
+def describe_sync(
+    counts: dict[Verdict, int], *, noun: str = "file", not_fetched: int = 0
+) -> str:
     """The one line above the detail: each kind of outcome, counted.
 
     In the lines' own words and a fixed order - `1 document added, 2
@@ -641,19 +643,30 @@ def describe_sync(counts: dict[Verdict, int], *, noun: str = "file") -> str:
     Takes the counts rather than either sync's result, because the two
     destinations differ in what they hold and not at all in how the line
     reads - `noun` is the whole of the difference.
+
+    `not_fetched` is the declarations the sync could not fetch, counted in
+    `describe_unfetched`'s word, so a sync that wrote nothing because its
+    one paper was not fetched does not read as if no pack declared
+    anything (Brian, 2026-12-09, #756).
     """
     parts = [
         (count, word)
         for verdicts, word in _COUNT_WORDS
         if (count := sum(counts.get(verdict, 0) for verdict in verdicts))
     ]
+    unfetched = (
+        [f"{count_of(not_fetched, 'declaration')} not fetched"] if not_fetched else []
+    )
     if not parts:
-        return "nothing declared by any installed pack"
+        if not unfetched:
+            return "nothing declared by any installed pack"
+        return ", ".join(["nothing", *unfetched])
     (first, word), *rest = parts
     return ", ".join(
         [
             f"{count_of(first, noun)} {word}",
             *(f"{count} {word}" for count, word in rest),
+            *unfetched,
         ]
     )
 
