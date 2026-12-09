@@ -612,6 +612,7 @@ def write_note(
             sha256=converted.sha256,
             original=converted.original_name,
             pack_sha256=pack_sha256,
+            quality=converted.quality,
         ),
     )
 
@@ -1848,6 +1849,7 @@ def _write_paper(
             sha256=converted.sha256,
             original=converted.original_name,
             pack_sha256=pack_sha256,
+            quality=converted.quality,
         ),
         bib=Bibliography(
             citekey=citekey,
@@ -2631,6 +2633,7 @@ def _write_page(
             sha256=converted.sha256,
             original=converted.original_name,
             pack_sha256=pack_sha256,
+            quality=converted.quality,
         ),
         docs=DocsPage(
             project=page.project,

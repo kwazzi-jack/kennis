@@ -75,7 +75,9 @@ cannot use the model it is given, the command that tried says so, names
 `embedding.backend` and `embedding.model`, and says what kennis knows about
 the name - for example that it is a model fastembed lists, set for ollama. A
 failed conversion names the `conversion.quality` and `conversion.device` it
-ran with.
+ran with, and a converted document records its quality in its frontmatter
+as `source.quality`, in MinerU's own name for it: `flash` for `text-only`,
+`basic` for `fast`, `standard` for `best` (Datalab's mode for Datalab).
 
 **Every write leaves every setting in the file**, including those at their
 default, whether it comes from `config set`, `config init` or the settings

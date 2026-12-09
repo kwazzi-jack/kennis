@@ -149,6 +149,13 @@ class Source(BaseModel):
     # pack file carrying its own frontmatter has that header read and
     # replaced rather than copied.
     pack_sha256: str | None = None
+    # The quality a converter wrote this document's text at, in the
+    # converter's own name for it: MinerU's tier (`flash`, `basic`,
+    # `standard`), Datalab's mode. Absent where nothing was converted -
+    # markdown, HTML, a remembered note. The converter's name rather than
+    # `conversion.quality`'s, because the setting's names have changed once
+    # and a record must not change meaning with them (Brian, 2026-12-09).
+    quality: str | None = None
 
 
 class DocumentFrontmatter(BaseModel):

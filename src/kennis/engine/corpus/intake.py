@@ -138,6 +138,9 @@ class Converted:
     # *called* and what it is *about*. A note a person wrote and named wants
     # the first; a converted paper wants the second. Concern #189.
     source_name: str | None = None
+    # The converter's variant when a converter made the markdown
+    # (`Converter.variant`), which `source.quality` records.
+    quality: str | None = None
     # The images `markdown` links, by the name it links them under. Only a
     # converter produces any (`ConversionBatch.images`), so this is empty
     # for everything read as text. Written beside the document, which is
@@ -348,12 +351,16 @@ def convert_local_file(
 
     via: ConversionVia
     images: Mapping[str, bytes] = {}
+    quality: str | None = None
     if source_format in BINARY_FORMATS:
+        chosen = converter or default_converter()
         if prepared_markdown is None:
-            markdown, images = _convert_binary(path, converter or default_converter())
+            markdown, images = _convert_binary(path, chosen)
         else:
             markdown, images = prepared_markdown, prepared_images or {}
         via = "mineru"
+        # An empty variant names nothing, so it is not written as a quality.
+        quality = chosen.variant or None
     elif source_format == "html":
         markdown = convert_html(read_text_file(path))
         via = "html"
@@ -378,6 +385,7 @@ def convert_local_file(
         original_name=path.name if keep_original else None,
         suggested_title=title_from_markdown(markdown, path.stem),
         source_name=path.stem,
+        quality=quality,
         images=images,
     )
 
