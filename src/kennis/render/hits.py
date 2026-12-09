@@ -459,6 +459,15 @@ def docs_versions_of(hit: Hit) -> str | None:
     return f"{project} {', '.join(versions)}"
 
 
+def pack_owner_of(hit: Hit) -> str | None:
+    """`pack:<id>` for a passage of a document a pack owns, None for the
+    user's own and for anything with no owner (a context file)."""
+    owner = hit.result.chunk.metadata.get("owner")
+    if isinstance(owner, str) and owner.startswith("pack:"):
+        return owner
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class RenderedHit:
     """One hit as text, in the three parts a reader sees.
@@ -526,7 +535,11 @@ def hit_detail_parts(hit: Hit, *, style: ScoreStyle, best: float) -> tuple[str, 
     # Which version a docs passage is from travels with its handle, so the
     # command line, an agent and the window all say it (#489).
     where = docs_versions_of(hit)
-    reach = (where, handle) if where is not None else (handle,)
+    # Whose it is, when a pack's: `pack:<id>`, the spelling `owners` takes,
+    # so an agent cannot take a pack's guide for the user's decision. The
+    # user's own say nothing (boepie's issue, 2026-12-09).
+    owner = pack_owner_of(hit)
+    reach = tuple(part for part in (where, owner, handle) if part is not None)
     if style == "none":
         return reach
     if style == "raw":

@@ -118,6 +118,10 @@ class PackRemoval:
     pack_id: str
     files: int
     recorded: bool
+    # Whether the dropped pack declared a `context` section, read before it
+    # was removed; None when its declaration could not be read, which says
+    # nothing either way (boepie's issue, 2026-12-09).
+    context: bool | None = None
 
 
 def list_installed(corpus_root: Path) -> PackListing:
@@ -465,12 +469,14 @@ def uninstall_pack(
         raise PackNotInstalled(f"no pack called '{pack_id}' is installed")
 
     state = read_state(corpus_root, pack_id)
+    declaration = _declaration(corpus_root, pack_id)
     remove_tree(root)
     _reported(events, pack_id, started)
     return PackRemoval(
         pack_id=pack_id,
         files=len(state.files) if state is not None else 0,
         recorded=state is not None,
+        context=None if declaration is None else bool(declaration.context),
     )
 
 

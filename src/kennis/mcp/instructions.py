@@ -32,9 +32,14 @@ installation actually has.
 
 ## The collections
 
-- `notes` - machine-global, entirely the user's own. Their conventions,
-  their decisions, anything they asked kennis to remember. Prefer it when
-  a question is about this user rather than about upstream behaviour.
+- `notes` - machine-global. The user's own notes - their conventions,
+  their decisions, anything they asked kennis to remember - and the notes
+  installed packs ship, filed under `notes/<pack id>/`. A hit from a
+  pack's note says `pack:<id>` beside its handle; the user's own say
+  nothing. Only the user's own record what this user decided: search with
+  `owners=["user"]` for those, or `owners=["pack:<id>"]` for one pack's,
+  and prefer the user's own when a question is about this user rather
+  than about upstream behaviour.
 - `literature` - papers, with their bibliographic metadata.
 - `docs` - documentation sites, one folder per project and version.
   `search` reads each project's current version unless given others, as

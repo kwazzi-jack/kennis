@@ -95,12 +95,15 @@ def install_command(path: Path) -> None:
         # sync, and a project reads the pack's context once it declares
         # the pack (14g). Only when something changed - a provider calling
         # this on every run does not need the same sentence each time.
-        display.guidance(describe_after_install())
+        display.guidance(describe_after_install(context=install.context))
         display.next_step("kennis corpus sync")
-        display.next_step(
-            f"kennis context packs {install.pack_id}",
-            note="in each project that uses it",
-        )
+        # Only for a pack with context to read: a project declaring one
+        # without would gain nothing (boepie's issue, 2026-12-09).
+        if install.context:
+            display.next_step(
+                f"kennis context packs {install.pack_id}",
+                note="in each project that uses it",
+            )
 
 
 @pack_group.command(name="init", cls=KennisCommand)
@@ -761,14 +764,17 @@ def uninstall_command(pack_id: str) -> None:
         ).result
     display.operation("Uninstalled", removal.pack_id)
     display.detail("-", describe_removal(removal))
-    display.guidance(describe_what_uninstall_cannot_reach())
+    display.guidance(describe_what_uninstall_cannot_reach(context=removal.context))
     # Named because the limit above is otherwise only a statement of
     # helplessness: kennis cannot reach the user's projects, and the user
     # can. The corpus it *can* reach, so that one is named too.
     display.next_step("kennis corpus sync")
-    display.next_step(
-        "kennis context sync", note="in each project that has its content"
-    )
+    # Unless the pack is known to have had no context; a declaration that
+    # could not be read says nothing either way, so the hint stays.
+    if removal.context is not False:
+        display.next_step(
+            "kennis context sync", note="in each project that has its content"
+        )
 
 
 __all__ = ["pack_group", "validate_command"]

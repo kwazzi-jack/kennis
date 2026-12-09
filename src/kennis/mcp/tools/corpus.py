@@ -42,6 +42,9 @@ def list_corpus(collection: str | None = None, detail: Detail = "summary") -> st
     `detail="documents"` adds a row per document with the `document_id`
     `read` takes - copy one from here, never construct it.
 
+    Each collection a pack owns documents in names those packs, as the
+    `pack:<id>` that `search`'s `owners` takes.
+
     With no `collection`, the tags in use and the installed packs follow.
     The `context` bundle is not listed: it lives in the project's
     repository and its files are read with native file tools.
@@ -59,10 +62,12 @@ def list_corpus(collection: str | None = None, detail: Detail = "summary") -> st
         )
 
     lines: list[str] = []
+    owners = api.owners_held(corpus_root)
     for name in wanted:
         contents = api.contents(corpus_root, name)
         held = contents.documents
         lines.append(f"{name}: {len(held)} document{'' if len(held) == 1 else 's'}")
+        lines.extend(_owned_by_packs(owners.get(name, {})))
         if name == "docs":
             # What `search` may be told to search in docs, as `kennis corpus
             # version` says it: a line per project, not per page.
@@ -90,6 +95,17 @@ def list_corpus(collection: str | None = None, detail: Detail = "summary") -> st
         lines.extend(_tags_in_use(corpus_root))
         lines.extend(_installed_packs(corpus_root))
     return "\n".join(lines)
+
+
+def _owned_by_packs(owners: dict[str, int]) -> list[str]:
+    """The packs that own documents in one collection, each by the
+    `owners` value `search` takes, so an agent knows what it can keep a
+    search to (boepie's issue, 2026-12-09); none when the user owns all."""
+    packs = {owner: count for owner, count in owners.items() if owner != "user"}
+    if not packs:
+        return []
+    named = ", ".join(f"{owner} ({count})" for owner, count in packs.items())
+    return [f"  owned by packs: {named}; the rest are the user's own"]
 
 
 def _installed_packs(corpus_root: Path) -> list[str]:

@@ -110,11 +110,13 @@ class KennisGroup(click.Group):
             # it too; the service logs the same refusal where it was raised,
             # with its traceback (issue #16).
             logging.getLogger("kennis.cli").warning("refused: %s", error)
-            display.failure(str(error))
+            # On stderr, with its remedies, for every command: a caller reads
+            # a failure there, as it does a payload command's.
+            display.failure(str(error), stderr=True)
             for note in getattr(error, "__notes__", []):
-                display.remedy(note)
+                display.remedy(note, stderr=True)
             # Not a command, so shown from `~` as prose is.
-            display.remedy(f"full detail in {from_home(str(log_path()))}")
+            display.remedy(f"full detail in {from_home(str(log_path()))}", stderr=True)
             raise SystemExit(ExitStatus.FAILED) from error
 
 

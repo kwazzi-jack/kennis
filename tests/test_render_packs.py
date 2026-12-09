@@ -684,7 +684,7 @@ def test_remove_says_what_it_could_not_reach():
     """A user running `remove` will reasonably expect the content to be
     gone, and it is not - not from the corpus and not from any project.
     Both scopes are named, because each is reached by its own sync."""
-    described = describe_what_uninstall_cannot_reach()
+    described = describe_what_uninstall_cannot_reach(context=True)
 
     assert "corpus" in described
     assert "project" in described

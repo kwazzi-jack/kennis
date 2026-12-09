@@ -658,12 +658,13 @@ def describe_sync(counts: dict[Verdict, int], *, noun: str = "file") -> str:
     )
 
 
-def describe_after_install() -> str:
-    """What an install has not done yet, said once after one."""
-    return (
-        "its papers, documentation and notes arrive with a corpus sync, and "
-        "a project reads its context once the project declares it"
-    )
+def describe_after_install(*, context: bool) -> str:
+    """What an install has not done yet, said once after one; a project's
+    part only for a pack that has context to read."""
+    arrives = "its papers, documentation and notes arrive with a corpus sync"
+    if not context:
+        return arrives
+    return f"{arrives}, and a project reads its context once the project declares it"
 
 
 def describe_bundle_sync(written: int, updated: int, removed: int) -> str:
@@ -821,19 +822,24 @@ def describe_deferred(deferred: tuple[tuple[str, str], ...]) -> str:
     )
 
 
-def describe_what_uninstall_cannot_reach() -> str:
+def describe_what_uninstall_cannot_reach(*, context: bool | None) -> str:
     """The sentence `pack uninstall` closes with.
 
     Section 9 states the limit and says it must be stated: kennis keeps no
     registry of the projects a user has, so it cannot clean `.context/` in
     N checkouts, and a user running `remove` will reasonably expect the
-    workspace content to be gone.
+    workspace content to be gone. Said of projects unless the pack is
+    known to have had no context; None, unknown, keeps it.
     """
-    return (
+    corpus = (
         "nothing this pack supplied has been removed: the corpus keeps its "
-        "documents until the next sync, and each project keeps its copies of "
-        "the pack's context until it stops using the pack and removes them "
-        "at a sync"
+        "documents until the next sync"
+    )
+    if context is False:
+        return corpus
+    return (
+        f"{corpus}, and each project keeps its copies of the pack's context "
+        "until it stops using the pack and removes them at a sync"
     )
 
 

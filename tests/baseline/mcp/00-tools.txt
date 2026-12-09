@@ -1,6 +1,6 @@
 [
   {
-    "description": "What the corpus holds, by collection.\n\nCall this to learn what exists before searching for it: which docs\nprojects are present, whether a paper was ever added, how much is in\neach collection. It needs no index, so it answers on a corpus that\nhas never been indexed.\n\n`collection` narrows to one of `notes`, `literature` or `docs`.\n`detail=\"documents\"` adds a row per document with the `document_id`\n`read` takes - copy one from here, never construct it.\n\nWith no `collection`, the tags in use and the installed packs follow.\nThe `context` bundle is not listed: it lives in the project's\nrepository and its files are read with native file tools.",
+    "description": "What the corpus holds, by collection.\n\nCall this to learn what exists before searching for it: which docs\nprojects are present, whether a paper was ever added, how much is in\neach collection. It needs no index, so it answers on a corpus that\nhas never been indexed.\n\n`collection` narrows to one of `notes`, `literature` or `docs`.\n`detail=\"documents\"` adds a row per document with the `document_id`\n`read` takes - copy one from here, never construct it.\n\nEach collection a pack owns documents in names those packs, as the\n`pack:<id>` that `search`'s `owners` takes.\n\nWith no `collection`, the tags in use and the installed packs follow.\nThe `context` bundle is not listed: it lives in the project's\nrepository and its files are read with native file tools.",
     "input": {
       "additionalProperties": false,
       "properties": {
@@ -41,7 +41,7 @@
     }
   },
   {
-    "description": "Search what kennis holds, in the collections named.\n\n`collections` is required: `[\"all\"]`, or any of:\n\n- `notes` - the user's own material, machine-global: their\n  conventions, their decisions, what they asked kennis to remember.\n- `literature` - papers. Reach for it to ground *why* a method works\n  rather than answering from general knowledge, and cite what comes\n  back.\n- `docs` - documentation sites: upstream usage, configuration and\n  syntax.\n- `context` - this project's `.context/` bundle: decisions and\n  conventions specific to the repository you are working in.\n- `annotations` - the user's comments on passages of documents, each\n  hit quoting the words it is about. Matched by keywords only.\n\nName the ones you want when you know where the answer is, which\ncosts less to read; `[\"all\"]` searches the ones the user's settings\nlist for a default search - all five unless they left one out, which\nthe answer then says, and which you search by naming it. A named collection\nthat has no index is an error, while under `all` one is skipped and\nthe answer says so.\n\nThe answer is grouped by collection, each group ranked on its own.\nRelevance in one group is not comparable with another's. Each hit\ncarries a relevance band, a snippet, and a `document_id` and `chunk`\nto pass to `read`. Search locates; read expands. `top_k` is how many\nhits each collection gives.\n\n**A `context` hit is a file location, not content**: its handle is a\npath in the user's own repository, so open it with your native file\ntools rather than `read`.\n\n`version` applies to `docs`: each project's current version is\nsearched unless it names others - `\"2.12\"` for every project holding\n2.12, `\"pydantic=2.12\"` for one project's, `\"all\"` for every version\nheld. `list_corpus` says which are held.\n\n`projects` applies to `context`: `\"all\"` for every project on this\nmachine, or a list of project names. Outside any project every\nproject is searched.\n\n`tags` keeps only what carries every one of them.",
+    "description": "Search what kennis holds, in the collections named.\n\n`collections` is required: `[\"all\"]`, or any of:\n\n- `notes` - machine-global: the user's own notes (their conventions,\n  their decisions, what they asked kennis to remember) and the notes\n  installed packs ship, filed under `notes/<pack id>/`. A hit from a\n  pack's note says `pack:<id>` beside its handle; only the user's own\n  record what this user decided.\n- `literature` - papers. Reach for it to ground *why* a method works\n  rather than answering from general knowledge, and cite what comes\n  back.\n- `docs` - documentation sites: upstream usage, configuration and\n  syntax.\n- `context` - this project's `.context/` bundle: decisions and\n  conventions specific to the repository you are working in.\n- `annotations` - the user's comments on passages of documents, each\n  hit quoting the words it is about. Matched by keywords only.\n\nName the ones you want when you know where the answer is, which\ncosts less to read; `[\"all\"]` searches the ones the user's settings\nlist for a default search - all five unless they left one out, which\nthe answer then says, and which you search by naming it. A named collection\nthat has no index is an error, while under `all` one is skipped and\nthe answer says so.\n\nThe answer is grouped by collection, each group ranked on its own.\nRelevance in one group is not comparable with another's. Each hit\ncarries a relevance band, a snippet, and a `document_id` and `chunk`\nto pass to `read`. Search locates; read expands. `top_k` is how many\nhits each collection gives.\n\n**A `context` hit is a file location, not content**: its handle is a\npath in the user's own repository, so open it with your native file\ntools rather than `read`.\n\n`version` applies to `docs`: each project's current version is\nsearched unless it names others - `\"2.12\"` for every project holding\n2.12, `\"pydantic=2.12\"` for one project's, `\"all\"` for every version\nheld. `list_corpus` says which are held.\n\n`projects` applies to `context`: `\"all\"` for every project on this\nmachine, or a list of project names. Outside any project every\nproject is searched.\n\n`tags` keeps only what carries every one of them.\n\n`owners` keeps only what they own: `\"user\"` for the user's own, or\n`\"pack:<id>\"` for one installed pack's documents, wherever they are\nfiled. `[\"user\"]` leaves out every pack's. `list_corpus` names the\npacks that own documents in each collection.\n\n`groups` keeps only documents filed under one of them, as folders\ninside a collection, shell-style: `\"calibration\"`, `\"physics/*\"`. A\npack's group includes its id: `\"<pack id>/playbooks\"`.",
     "input": {
       "additionalProperties": false,
       "properties": {
@@ -58,6 +58,34 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "projects": {
           "anyOf": [

@@ -77,6 +77,7 @@ def _hits_context(
     versions: Sequence[str] = (),
     project: str = "",
     tags: Sequence[str] = (),
+    owner: str = "",
 ) -> dict[str, object]:
     """What a search page and its partial both need.
 
@@ -108,7 +109,11 @@ def _hits_context(
         # The tags the results are kept to (#625), as the address names
         # them: the box carries them on, and "Show everything" drops them.
         "kept_tags": tuple(tags),
+        # Whose documents the search is kept to, `user` or `pack:<id>`;
+        # empty is everyone's (boepie's issue, 2026-12-09).
+        "owner": owner,
         "show_everything_href": f"/?q={quote(question)}&scope={quote(scope)}"
+        + owner_query(owner)
         + (f"&project={quote(project)}" if project else ""),
         # Only this page's form searches as you type: live search swaps
         # into `#hits`, which no other page has.
@@ -172,6 +177,7 @@ def _hits_context(
             bundle=None,
             others=others,
             tags=tags,
+            owners=(owner,) if owner else (),
         )
         kept_colours = tag_colours(existing_corpus())
         # A passage a tag admitted is drawn in that tag's colour; with
@@ -199,7 +205,7 @@ def _hits_context(
             context["more"] = {
                 name: (
                     f"/?q={quote(question)}&{scope_query(name)}{asked_mode}"
-                    f"{versions_query(chosen)}{tags_query(tags)}"
+                    f"{versions_query(chosen)}{tags_query(tags)}{owner_query(owner)}"
                     f"&k={min(wanted + MORE_STEP, MOST)}"
                 )
                 for name, hits in found.groups.items()
@@ -266,6 +272,12 @@ def tags_query(tags: Sequence[str]) -> str:
     return "".join(f"&tag={quote(tag)}" for tag in tags)
 
 
+def owner_query(owner: str) -> str:
+    """`&owner=...` when a search is kept to one owner, so a link that
+    runs it again keeps it."""
+    return f"&owner={quote(owner)}" if owner else ""
+
+
 def scope_query(group: str) -> str:
     """The address's scope for more of one group: a project's notes are
     the context scope narrowed to its project."""
@@ -309,6 +321,7 @@ def serve_search(
     version: Annotated[list[str] | None, Query()] = None,
     project: str = "",
     tag: Annotated[list[str] | None, Query()] = None,
+    owner: str = "",
 ) -> HTMLResponse:
     context = _hits_context(
         q,
@@ -320,6 +333,7 @@ def serve_search(
         versions=version or (),
         project=project,
         tags=tag or (),
+        owner=owner,
     )
     _with_recents(context, q)
     return TEMPLATES.TemplateResponse(request, "search.html", context)
@@ -378,6 +392,7 @@ def serve_hits(
     version: Annotated[list[str] | None, Query()] = None,
     project: str = "",
     tag: Annotated[list[str] | None, Query()] = None,
+    owner: str = "",
 ) -> HTMLResponse:
     # The partial htmx swaps in. The same context as the page, so
     # a first load and a keystroke cannot disagree about what a
@@ -392,6 +407,7 @@ def serve_hits(
         versions=version or (),
         project=project,
         tags=tag or (),
+        owner=owner,
     )
     # The recents too, out of band: the page drawn for this address shows
     # them only with no query, and a typed search must leave the page its
@@ -415,7 +431,7 @@ def serve_hits(
     narrowed = f"&project={quote(project)}" if project else ""
     address = (
         f"/?q={quote(q)}&scope={quote(scope)}{narrowed}{chosen}{pushed}"
-        f"{tags_query(tag or ())}"
+        f"{tags_query(tag or ())}{owner_query(owner)}"
     )
     # An empty box is not a search, so it takes no step of its own: a mode
     # or a scope chosen there, or the box emptied, replaces the entry the

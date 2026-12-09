@@ -33,3 +33,7 @@ the status of any command that did not end with `DONE`.
 When a sync both fails for one paper and leaves another waiting for your
 copy, it exits `FAILED`, because the failure is the one your copy of a
 paper cannot answer.
+
+A command that fails prints its `error:` line and the `hint:` lines under
+it on standard error, whatever the command; standard output holds only
+what the command produced.

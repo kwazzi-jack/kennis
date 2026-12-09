@@ -197,6 +197,7 @@ def sweep(
     bundle: Path | None,
     others: Sequence[Path] = (),
     tags: Sequence[str] = (),
+    owners: Sequence[str] = (),
 ) -> Sweep:
     from kennis.retrieval import Sweep
 
@@ -214,6 +215,7 @@ def sweep(
             "bundle": bundle,
             "others": list(others),
             "tags": list(tags),
+            "owners": list(owners),
         },
         Sweep,
     )
@@ -598,6 +600,13 @@ def missing_pack_papers(corpus_root: Path) -> tuple[MissingPaper, ...]:
     return cast(tuple[MissingPaper, ...], held)
 
 
+def owners_held(corpus_root: Path) -> dict[str, dict[str, int]]:
+    """Each collection's owners, `user` and `pack:<id>`, with how many
+    documents each owns."""
+    held = _read_as(corpus_root, "owners_held", {}, dict[str, dict[str, int]])
+    return cast(dict[str, dict[str, int]], held)
+
+
 def sync_bundle(
     corpus_root: Path,
     bundle: Path,
@@ -842,6 +851,7 @@ __all__ = [
     "make_version_current",
     "missing_pack_papers",
     "move_document",
+    "owners_held",
     "pack_listing",
     "read_document",
     "read_passage",

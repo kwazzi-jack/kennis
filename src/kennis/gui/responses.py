@@ -158,6 +158,32 @@ def _version_choices(request: Request) -> list[ShownVersionProject]:
 TEMPLATES.env.globals["version_choices"] = _version_choices
 
 
+def _owner_choices(request: Request) -> list[tuple[str, str]]:
+    """Whose documents the search box offers, `(value, label)`: everyone's,
+    the reader's own, and each pack that owns a document; none while no
+    pack does, when the choice would change nothing (boepie's issue,
+    2026-12-09). A function of the request for `_version_choices`'s
+    reason: the box is on every page."""
+    from kennis.holdings import owners_held
+
+    try:
+        held = owners_held(existing_corpus())
+    except KennisError:
+        return []
+    packs = sorted(
+        {owner for counted in held.values() for owner in counted if owner != "user"}
+    )
+    if not packs:
+        return []
+    return [
+        ("", words.EVERY_OWNER),
+        *((owner, words.owner_choice(owner)) for owner in ("user", *packs)),
+    ]
+
+
+TEMPLATES.env.globals["owner_choices"] = _owner_choices
+
+
 # The open book, carried whole as a `data:` address rather than served:
 # the locked page is answered without the token every static file needs,
 # and the stopped page is drawn as the server exits, so neither could
@@ -229,6 +255,7 @@ TEMPLATES.env.globals.update(
         "target_label": words.TARGET_LABEL,
         "project_label": words.PROJECT_LABEL,
         "every_project": words.EVERY_PROJECT,
+        "owner_label": words.OWNER_LABEL,
         "pack_path_label": words.PACK_PATH_LABEL,
         "index_which_label": words.INDEX_WHICH_LABEL,
         "problem_back": words.PROBLEM_BACK,

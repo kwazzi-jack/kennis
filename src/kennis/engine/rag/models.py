@@ -14,7 +14,7 @@ in. The others follow it for consistency within this module.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -110,12 +110,19 @@ class Filter(BaseModel):
     field: str
     op: FilterOp
     value: Any
+    # What a chunk without the field is read as, when that is known: a
+    # context bundle's file and an annotation on one carry no `owner`, and
+    # are the user's own (boepie's issue, 2026-12-09). None leaves a
+    # missing field missing.
+    absent: str | None = None
 
     def predicate(self) -> ChunkPredicate:
-        field, op, value = self.field, self.op, self.value
+        field, op, value, absent = self.field, self.op, self.value, self.absent
 
         def check(chunk: Chunk) -> bool:
             actual = _lookup(chunk.metadata, field)
+            if actual is None and absent is not None:
+                actual = absent
             if op == "not_in":
                 return actual not in value
             # A missing field is false rather than an error: a filter runs
@@ -129,7 +136,9 @@ class Filter(BaseModel):
             if op == "contains":
                 return str(value).lower() in str(actual).lower()
             if op == "glob":
-                return _glob_match(str(actual), str(value))
+                # A list is any of its patterns: several groups at once.
+                patterns = value if isinstance(value, list) else [value]
+                return any(_glob_match(str(actual), str(one)) for one in patterns)
             return (
                 _orders_before(value, actual)
                 if op == "gte"
@@ -137,6 +146,17 @@ class Filter(BaseModel):
             )
 
         return check
+
+
+def group_filters(patterns: Sequence[str]) -> list[Filter] | None:
+    """The filter that keeps a chunk filed under any of `patterns`, or None
+    for none. `glob` rather than `eq`, so `physics/*` reaches a subgroup;
+    the loader records `group` on every chunk, so this needs no knowledge
+    of how the corpus is laid out. The command line's `--group` and the
+    MCP `search`'s `groups` both build it here."""
+    if not patterns:
+        return None
+    return [Filter(field="group", op="glob", value=list(patterns))]
 
 
 def combine_filters(filters: list[Filter] | None) -> ChunkPredicate | None:
