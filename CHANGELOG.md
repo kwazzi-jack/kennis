@@ -1,3 +1,71 @@
+## v0.15.0 (2026-12-09)
+
+### What's new
+
+- **Figures.** A converted document keeps its images beside it; the window draws them on the page and in search passages, and the MCP `figure` tool answers them. Images from hosts in `figures.trusted_hosts` load as you reach them; an agent asks before fetching from any other.
+- **Annotations.** Select text in a document to tag and comment on it. Highlights take the tag's colour, and comments are a search scope of their own (`annotations`).
+- **Conversion.** Papers convert with MinerU 4, at a chosen quality, device and thread count, with four hours per document by default (`conversion.timeout_minutes`). Each document records its quality as `source.quality`.
+- **Setup.** `kennis setup` walks through the settings, the corpus and an agent to serve; `kennis gui` opens a setup wizard when nothing is set up.
+- **Settings.** The settings page is in tabs. `kennis config info` says what a setting is, and `kennis config reset` restores a default (so does emptying the field in the window).
+- **Search.** You choose which collections a default search covers, and in what order. `--owner` (or `owners` over MCP) keeps a search to your own documents or to one pack's, and a pack's hit names its pack.
+- **Packs and sync.** A pack paper the corpus lacks is named by `corpus status`, `pack status`, `pack list` and `list_corpus`. A sync's headline counts what it could not fetch.
+- **The window.** Menus throughout, a tag's page as cards, Back and Escape close a dialog, and faster pages.
+
+### Changed behaviour
+
+- **The MCP server has one `search` tool**, taking `collections` and `query`, and one `read`. Agents configured for the old per-collection tools need restarting.
+- **Tags live on annotations**, in `annotations.json`. `uv run scripts/upgrade_corpus.py` moves an existing `tags.yml`, and also converts papers whose figures were never kept.
+- **Exit statuses:** 1 when something failed (now including a paper whose arXiv could not be reached), 3 when a sync left a paper waiting for your own copy. See `docs/reference/cli.md`.
+- **A failed command prints its `error:` and `hint:` lines on stderr**, for every command.
+- **Notes shipped by packs** are filed under `notes/<pack id>/` and are no longer described to agents as the user's own.
+
+
+### Feat
+
+- **corpus**: record the quality a document was converted at as source.quality (#79)
+- **scripts**: add a script that converts papers whose figures were never kept and moves tags.yml to annotations (#71)
+- **gui**: put a setting back to its default by emptying its field or with a reset button (#69)
+- **conversion**: convert with mineru 4 and choose its quality, device and threads (#66)
+- **gui**: serve a setup wizard from kennis gui when nothing is set up, then open the window (#64)
+- **cli**: set kennis up in one walk, the settings, the corpus and an agent to serve, with kennis setup (#63)
+- **gui**: highlight each annotation in its first tag's colour, a typed colour by a rule the page carries (#62)
+- **mcp**: let an agent tag a quotation, found exactly once in the chunk or the document, rather than a whole chunk (#61)
+- **search**: show a passage a tag admitted by the words the tag is on, as the snippet and highlighted in the window (#60)
+- **search**: search the comments on annotations as a scope of their own, each hit quoting the words it is about (#59)
+- **gui**: annotate a selection of a document's text with tags and a comment, highlighted in place, and edit or delete it by its id (#58)
+- **tags**: keep tags on annotations, a selection of a document's text found again by its words, in annotations.json (#57)
+- **gui**: draw a tagged passage beside the text as one run per set of tags, its chips shown on pointing or focus (#54)
+- **gui**: hold every button to one rule: words are never borderless, each form's main action is filled with an icon, and menu entries carry icons (#53)
+- **gui**: split the settings page into tabs, keep the save button in view, and draw the default collections as chips to drag (#51)
+- **search**: a setting for which collections a default search covers and the order of its groups (#48)
+- **mcp**: a figure tool that answers the images a document links (#45)
+- **mcp**: one search tool with the collections as an argument, and one read (#43)
+- **gui**: load figures from hosts named in figures.trusted_hosts, as the reader nears them (#42)
+- **gui**: draw a kept image on a document's page and in a search passage (#41)
+- **corpus**: keep the images a converted document links, beside the document (#38)
+
+### Fix
+
+- **search**: describe pack-shipped notes as a pack's and keep a search to one owner (#82)
+- **sync**: count the declarations a sync could not fetch in its headline (#81)
+- **sync**: fail a paper whose arxiv could not be reached rather than ask for the reader's copy (#80)
+- address the second round of v0.15.0 findings (#77)
+- address the findings of the v0.15.0 trial (#75)
+- **sync**: count only what a sync wrote, and stop reporting an updated docs project as not fetched (#74)
+- **scripts**: put back a paper the upgrade removed and could not convert again, and say so (#73)
+- **conversion**: give mineru four hours a document by default, set by conversion.timeout_minutes (#72)
+- **packs**: fill a synced paper's title, authors and year from its pack when the fetch gave none (#70)
+- **literature**: identify a paper by its own page stamps before what its first page cites (#67)
+- **privacy**: turn off the telemetry of onnx runtime and mineru in every process kennis runs (#65)
+- **gui**: show a tag on its passage or document as soon as it is added (#52)
+- **corpus**: restore a removed document from the last point that held it, by any name remove takes (#47)
+- **config**: clear a setting when config set is given an empty value (#46)
+- **corpus**: find the document to restore anywhere in the tree, not in its first 200 files (#40)
+
+### Refactor
+
+- **gui**: move ShownOutcome out of pages so no module imports itself through another, and fail the suite on any import cycle (#55)
+
 ## v0.14.0 (2026-11-10)
 
 ### Feat
