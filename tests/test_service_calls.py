@@ -108,6 +108,7 @@ EXPECTED_OPERATIONS = frozenset(
         "holdings",
         "last_change",
         "missing_pack_papers",
+        "owners_held",
         "pack_listing",
         "read_document",
         "read_passage",
@@ -374,6 +375,7 @@ CALLS: dict[str, Callable[[Scene], Mapping[str, object]]] = {
     },
     "last_change": lambda scene: {},
     "missing_pack_papers": lambda scene: {},
+    "owners_held": lambda scene: {},
     "read_document": lambda scene: {"handle": "calibration", "frontmatter": True},
     "read_passage": lambda scene: {
         "handle": "calibration",
@@ -420,6 +422,7 @@ DIRECT: dict[str, Callable[[Context], object]] = {
     "pack_listing": lambda context: list_installed(context.corpus_root),
     "last_change": kennis.holdings.last_change,
     "missing_pack_papers": kennis.holdings.missing_pack_papers,
+    "owners_held": kennis.holdings.owners_held,
     "read_document": lambda context: kennis.finding.read_document(
         context, "calibration", None, frontmatter=True
     ),

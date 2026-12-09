@@ -38,6 +38,7 @@ from kennis.engine.context.bundle import find_bundle
 from kennis.engine.context.groups import CONTEXT_COLLECTION
 from kennis.engine.context.projects import present_bundles, project_named
 from kennis.engine.errors import InputError
+from kennis.engine.rag.models import group_filters
 from kennis.render.hits import (
     Hit,
     basis_phrase,
@@ -70,13 +71,18 @@ def search(
     version: list[str] | None = None,
     projects: str | list[str] = "",
     tags: list[str] | None = None,
+    groups: list[str] | None = None,
+    owners: list[str] | None = None,
 ) -> str:
     """Search what kennis holds, in the collections named.
 
     `collections` is required: `["all"]`, or any of:
 
-    - `notes` - the user's own material, machine-global: their
-      conventions, their decisions, what they asked kennis to remember.
+    - `notes` - machine-global: the user's own notes (their conventions,
+      their decisions, what they asked kennis to remember) and the notes
+      installed packs ship, filed under `notes/<pack id>/`. A hit from a
+      pack's note says `pack:<id>` beside its handle; only the user's own
+      record what this user decided.
     - `literature` - papers. Reach for it to ground *why* a method works
       rather than answering from general knowledge, and cite what comes
       back.
@@ -114,6 +120,15 @@ def search(
     project is searched.
 
     `tags` keeps only what carries every one of them.
+
+    `owners` keeps only what they own: `"user"` for the user's own, or
+    `"pack:<id>"` for one installed pack's documents, wherever they are
+    filed. `["user"]` leaves out every pack's. `list_corpus` names the
+    packs that own documents in each collection.
+
+    `groups` keeps only documents filed under one of them, as folders
+    inside a collection, shell-style: `"calibration"`, `"physics/*"`. A
+    pack's group includes its id: `"<pack id>/playbooks"`.
     """
     everywhere = EVERY_SCOPE in collections
     # None is the default search: the scopes the user's setting lists, in
@@ -134,12 +149,13 @@ def search(
         # An agent may pass anything. Zero would return nothing and read
         # as a miss; a thousand would return an index as one payload.
         top_k=max(1, min(top_k, MAX_TOP_K)),
-        filters=None,
+        filters=group_filters(groups or ()),
         mode=None,
         versions=tuple(version or ()),
         bundle=bundle,
         others=_other_projects(projects, here=bundle),
         tags=tuple(tags or ()),
+        owners=tuple(owners or ()),
     )
     # The degraded flag is dropped rather than printed. A command line
     # says "these are raw scores" above the report; here the detail line

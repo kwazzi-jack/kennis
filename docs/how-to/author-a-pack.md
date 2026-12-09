@@ -553,8 +553,10 @@ site deliberately.
 stands and nothing was written, so the paper is named, the rest of the
 sync completes, and the next run tries again.
 
-Each document carries `owner: pack:<id>` and records the address it came
-from:
+Each document carries `owner: pack:<id>`, which is how a reader and an
+agent tell your pack's notes from a user's own: a search hit names it,
+and `kennis search --owner pack:<id>` (or `owners` over MCP) keeps a
+search to it. Each also records the address it came from:
 
 ```yaml
 source:

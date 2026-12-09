@@ -59,7 +59,7 @@
   {% set asked_scope = scope | default(everywhere) %}
   <form class="searchbox" role="search" action="/" method="get"
         {% if searching_here %}hx-get="/hits" hx-target="#hits"
-        hx-trigger="submit, input changed delay:400ms from:input[name=q], change from:select[name=scope], change from:select[name=project], change from:select[name=mode], change from:.versions"{% endif %}>
+        hx-trigger="submit, input changed delay:400ms from:input[name=q], change from:select[name=scope], change from:select[name=project], change from:select[name=owner], change from:select[name=mode], change from:.versions"{% endif %}>
     {{ icon("search") }}
     <input type="search" name="q" value="{{ question | default('') }}"
            placeholder="{{ scope_hints[asked_scope] }}" aria-label="{{ search_action }}"
@@ -78,6 +78,16 @@
       <option value=""{% if not project %} selected{% endif %}>{{ every_project }}</option>
       {% for name in pane.projects %}
       <option value="{{ name }}"{% if name == project %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    {# Whose documents, once a pack owns one: everyone's, the reader's
+       own, or one pack's (boepie's issue, 2026-12-09). #}
+    {% set offered_owners = owner_choices(request) %}
+    {% if offered_owners %}
+    <select name="owner" aria-label="{{ owner_label }}" title="{{ owner_label }}">
+      {% for value, label in offered_owners %}
+      <option value="{{ value }}"{% if value == owner | default('') %} selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
     {% endif %}

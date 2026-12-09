@@ -132,6 +132,14 @@ def _scopes(
     "repeated, only those carrying every tag. Ranking is unchanged.",
 )
 @click.option(
+    "--owner",
+    "owners",
+    multiple=True,
+    metavar="OWNER",
+    help="Keep only what OWNER owns, repeatable: 'user' for your own, or "
+    "'pack:<id>' for one installed pack's, wherever it is filed.",
+)
+@click.option(
     "--all-projects",
     is_flag=True,
     help="Search every project's context that `kennis context list` knows, "
@@ -160,6 +168,7 @@ def search_command(
     project: str | None,
     versions: tuple[str, ...],
     tags: tuple[str, ...],
+    owners: tuple[str, ...],
     all_projects: bool,
     snippet: str,
     scores: str | None,
@@ -212,6 +221,7 @@ def search_command(
         bundle=bundle,
         others=others,
         tags=tags,
+        owners=owners,
     )
     for name in found.degraded:
         display.note(describe_lexical_fallback(name))
@@ -420,17 +430,11 @@ def _as_score_style(asked: str) -> ScoreStyle:
 
 
 def _filters(group: str | None) -> list[Filter] | None:
-    """The metadata predicates a search runs with.
+    """The metadata predicates a search runs with: `group_filters`, which
+    the MCP `search`'s `groups` builds too."""
+    from kennis.engine.rag.models import group_filters
 
-    `glob` rather than `eq`, so `physics/*` reaches a subgroup. The loader
-    records `group` on every chunk, which is why this needs no knowledge of
-    how the corpus is laid out.
-    """
-    from kennis.engine.rag.models import Filter
-
-    if group is None:
-        return None
-    return [Filter(field="group", op="glob", value=group)]
+    return group_filters(() if group is None else (group,))
 
 
 @click.command(name="read", cls=KennisCommand)

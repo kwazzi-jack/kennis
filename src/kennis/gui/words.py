@@ -1564,6 +1564,20 @@ def index_waiting(count: int) -> str:
 PROJECT_LABEL = "Which project's context"
 EVERY_PROJECT = "Every project"
 
+# The search box's choice of whose documents to search: everyone's, the
+# reader's own, or one pack's (boepie's issue, 2026-12-09).
+OWNER_LABEL = "Whose documents"
+EVERY_OWNER = "Everyone's"
+OWN_DOCUMENTS = "Yours"
+
+
+def owner_choice(owner: str) -> str:
+    """An owner as the search box offers it: `pack:reduction` is the pack
+    `reduction`'s."""
+    if owner == "user":
+        return OWN_DOCUMENTS
+    return f"Pack {owner.removeprefix('pack:')}"
+
 
 def remember_targets(projects: Sequence[str]) -> tuple[tuple[str, str], ...]:
     """Where a note may go, by the form's value: the corpus's notes, or
@@ -2338,6 +2352,7 @@ __all__ = [
     "ENTRY_TYPES_COMMON",
     "ENTRY_TYPES_OTHER",
     "EVERYWHERE_LABEL",
+    "EVERY_OWNER",
     "EVERY_PROJECT",
     "FIELD_LABELS",
     "FIELD_TIPS",
@@ -2456,6 +2471,8 @@ __all__ = [
     "ORDER_LIMIT",
     "OUTCOME_WORDS",
     "OUTLINE_HEADING",
+    "OWNER_LABEL",
+    "OWN_DOCUMENTS",
     "PACKS_HEADING",
     "PACK_ACTION",
     "PACK_OWN_PAGE",
@@ -2677,6 +2694,7 @@ __all__ = [
     "not_a_folder",
     "open_candidate",
     "overridden_by",
+    "owner_choice",
     "passage_label",
     "previewed_citekey",
     "previewed_local",

@@ -778,10 +778,15 @@ def guidance(text: str) -> None:
     muted(text)
 
 
-def failure(text: str) -> None:
+def failure(text: str, *, stderr: bool = False) -> None:
     """`error: ...` - printed even under --quiet, which suppresses reports
-    rather than problems."""
-    _diagnostic("error", "error", from_home(text))
+    rather than problems.
+
+    `stderr` for the failure that ends a command, which `KennisGroup`
+    reports: a caller reads it there whatever the command, as it does a
+    payload command's (boepie's issue, 2026-12-09). An item's failure
+    inside a report stays beside the report it is part of."""
+    _diagnostic("error", "error", from_home(text), stderr=stderr)
 
 
 # Advice is indented under the operation it follows. `warning:` and `error:`

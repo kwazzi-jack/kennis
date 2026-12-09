@@ -119,6 +119,10 @@ class PackInstall:
     files: int
     literature: int
     docs: int
+    # Whether the pack declares a `context` section, so the report names
+    # `kennis context packs` only for a pack a project could read context
+    # from (boepie's issue, 2026-12-09).
+    context: bool = False
 
 
 def packs_root(corpus_root: Path) -> Path:
@@ -209,6 +213,7 @@ def _install(pack: Pack, outcome: InstallOutcome, files: int) -> PackInstall:
         files=files,
         literature=len(pack.corpus.literature),
         docs=len(pack.corpus.docs),
+        context=bool(pack.context),
     )
 
 

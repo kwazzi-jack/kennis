@@ -413,6 +413,10 @@ def missing_pack_papers() -> tuple[MissingPaper, ...]:
     return held.missing_pack_papers(existing_corpus())
 
 
+def owners_held() -> dict[str, dict[str, int]]:
+    return held.owners_held(existing_corpus())
+
+
 def last_change() -> HistoryEntry | None:
     return held.last_change(existing_corpus())
 
@@ -480,6 +484,7 @@ def sweep(
     bundle: Path | None,
     others: Sequence[Path] = (),
     tags: Sequence[str] = (),
+    owners: Sequence[str] = (),
 ) -> Sweep:
     return retrieval.sweep(
         question,
@@ -492,6 +497,7 @@ def sweep(
         bundle=bundle,
         others=others,
         tags=tags,
+        owners=owners,
     )
 
 
@@ -540,6 +546,7 @@ OPERATIONS: Final[Mapping[str, Operation]] = {
         Operation(holdings),
         Operation(pack_listing),
         Operation(missing_pack_papers),
+        Operation(owners_held),
         Operation(last_change),
         Operation(read_document),
         Operation(read_passage),

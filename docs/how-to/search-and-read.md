@@ -137,6 +137,8 @@ kennis search "query" --group 'physics/*'       # one group, shell-style
 kennis search "query" --project stimela         # docs only: by project
 kennis search "query" --version 2.12            # docs only: another version
 kennis search "query" --tag calibration        # only what is tagged calibration
+kennis search "query" --owner user             # only your own, no pack's
+kennis search "query" --owner pack:boepie      # only one pack's
 kennis search "query" -k 20                     # more hits
 ```
 
@@ -151,6 +153,14 @@ it.
 `--tag` keeps only the documents and passages carrying that tag, without
 changing their order; given more than once, only those carrying every tag.
 See [Tag passages and documents](tag-passages.md).
+
+`--owner` keeps only what one owner owns: `user` for your own documents,
+or `pack:<id>` for those an installed pack supplied, such as the notes it
+files under `notes/<pack id>/`. It goes by the document's `owner`, not by
+its folder, so a pack's top-level notes are included and your own notes
+filed in a folder of the same name are not. Given more than once, what
+any of them owns. The window offers the same choice beside the search box
+once a pack owns a document, and an agent passes it as `owners`.
 
 ### Change what is shown
 

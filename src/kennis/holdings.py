@@ -354,6 +354,29 @@ def missing_pack_papers(context: Context) -> tuple[MissingPaper, ...]:
 
 
 @reading
+def owners_held(context: Context) -> dict[str, dict[str, int]]:
+    """Each corpus collection's owners and how many documents each owns,
+    in the frontmatter's own spelling (`user`, `pack:<id>`), the user
+    first and packs by id; a collection with no documents is absent.
+
+    What a search may be kept to by `owners`, and what `list_corpus` and
+    the window's search offer (boepie's issue, 2026-12-09). Read from the
+    kept walk, so no index is needed and nothing is read twice.
+    """
+    held: dict[str, dict[str, int]] = {}
+    for collection in COLLECTION_NAMES:
+        counted: dict[str, int] = {}
+        for document in held_contents(context.corpus_root, collection).documents:
+            owner = document.frontmatter.owner
+            counted[owner] = counted.get(owner, 0) + 1
+        if counted:
+            held[collection] = dict(
+                sorted(counted.items(), key=lambda pair: (pair[0] != "user", pair[0]))
+            )
+    return held
+
+
+@reading
 def revision(context: Context) -> str | None:
     """The commit the corpus is at, or None before its first.
 
@@ -544,6 +567,7 @@ __all__ = [
     "installed_packs",
     "last_change",
     "missing_pack_papers",
+    "owners_held",
     "return_preview",
     "revision",
     "version_pages",

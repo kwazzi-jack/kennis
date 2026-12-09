@@ -321,6 +321,7 @@ def sweep(
     bundle: Path | None,
     others: Sequence[Path] = (),
     tags: Sequence[str] = (),
+    owners: Sequence[str] = (),
 ) -> Sweep:
     """Search every scope in `scopes` that can be searched.
 
@@ -355,6 +356,10 @@ def sweep(
     own tags: the corpus's for its collections, each project's for its
     context (#625). A tag no store holds is refused rather than answered
     with nothing, which would read as "no passage matched".
+
+    `owners` keeps only what the user, `user`, or a pack, `pack:<id>`,
+    owns; a context file and an annotation on one are the user's. An
+    owner that owns no document is refused, for the same reason a tag is.
     """
     if scopes is None and named:
         raise ValueError("a search given no scopes cannot be named: it names none")
@@ -389,6 +394,7 @@ def sweep(
     )
 
     tagged = _tags_asked(context, tags, [bundle, *others])
+    filters = _with_owners(context, filters, owners)
     found = _Gathered(groups, searched, skipped, degraded, [], [])
     for name in [scope for scope in in_order if scope in asked]:
         if name == ANNOTATIONS_SCOPE:
@@ -718,6 +724,37 @@ class _Tagged:
             self.names,
             index.chunks,
         )
+
+
+def _with_owners(
+    context: Context, filters: list[Filter] | None, owners: Sequence[str]
+) -> list[Filter] | None:
+    """`filters` and, when owners are asked for, the predicate that keeps
+    what they own (boepie's issue, 2026-12-09).
+
+    By owner and not by folder: a pack's notes are filed under
+    `notes/<pack id>/`, but a folder misses its top-level note and takes in
+    a note of the user's filed under the same name.
+    """
+    from kennis.engine.errors import InputError
+    from kennis.holdings import owners_held
+
+    asked = tuple(dict.fromkeys(owners))
+    if not asked:
+        return filters
+    known = {"user"} | {
+        owner for counted in owners_held(context).values() for owner in counted
+    }
+    unknown = [owner for owner in asked if owner not in known]
+    if unknown:
+        named = ", ".join(sorted(known, key=lambda owner: (owner != "user", owner)))
+        raise InputError(
+            f"no document is owned by {', '.join(repr(one) for one in unknown)}: "
+            f"an owner is 'user' or 'pack:<id>', and the owners here are {named}",
+            resolution="kennis pack list",
+        )
+    owned = Filter(field="owner", op="in", value=list(asked), absent="user")
+    return [*(filters or []), owned]
 
 
 def _tags_asked(

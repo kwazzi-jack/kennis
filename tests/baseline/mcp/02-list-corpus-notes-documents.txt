@@ -1,6 +1,7 @@
 $ list_corpus {"collection": "notes", "detail": "documents"}
 --- error False
 notes: 3 documents
+  owned by packs: pack:provider (1); the rest are the user's own
   doc0000001  notes/calibration.md
   doc0000002  notes/imaging.md
   doc0000003  notes/provider/Convention.md

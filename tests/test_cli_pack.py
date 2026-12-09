@@ -316,8 +316,10 @@ def test_add_does_not_name_a_command_that_does_not_exist(
 
     assert "arrive with a corpus sync" in result.output
     assert "kennis corpus sync" in result.output
-    # The project's command adds this pack to its declaration (14g).
-    assert "kennis context packs boepie" in result.output
+    # This pack declares no context, so a project has nothing to read from
+    # it and the project's command is not named (boepie's issue,
+    # 2026-12-09); `test_pack_owned_notes` holds the case of one that does.
+    assert "kennis context packs" not in result.output
 
 
 def test_the_reminder_is_not_repeated_on_an_unchanged_add(
@@ -658,19 +660,21 @@ def test_list_as_json_is_printed_under_quiet(run: CliRunner, corpus: Path):
     assert json.loads(result.stdout)["packs"] == []
 
 
-def test_the_human_listing_still_prints_failures_on_stdout(
+def test_the_human_listing_prints_its_failure_where_every_command_does(
     run: CliRunner, isolated: Path
 ):
-    """The reroute is for the document's sake and must not leak into the
-    ordinary command, whose stdout is the report a failure belongs in.
-    Runs after a --json invocation in the same process, because the
-    reroute is module state in `display`."""
+    """A failure that ends a command is on stderr for every command
+    (boepie's issue, 2026-12-09), so the ordinary listing's is where the
+    document's is. Runs after a --json invocation in the same process,
+    because the reroute is module state in `display`, and its stdout must
+    still be its own."""
     run.invoke(main, ["pack", "list", "--json"])
 
     result = run.invoke(main, ["pack", "list"])
 
     assert result.exit_code == 1
-    assert "there is no kennis corpus" in result.stdout
+    assert "there is no kennis corpus" in result.stderr
+    assert result.stdout == ""
 
 
 @pytest.mark.service
