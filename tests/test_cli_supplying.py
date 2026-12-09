@@ -25,7 +25,13 @@ from kennis.client.api import Written
 from kennis.engine.corpus.add import AddOptions, AddOutcome, AddReport
 from kennis.engine.corpus.sync import CorpusSync
 from kennis.engine.events import Outcome
-from kennis.engine.refusals import NoArxivText, NoPublisherText, Quoted, Refusal
+from kennis.engine.refusals import (
+    NoArxivText,
+    NoPublisherText,
+    Quoted,
+    Refusal,
+    wanted_paper,
+)
 
 DOI = "10.48479/bhpj-nz95"
 BEHIND_A_PUBLISHER = NoPublisherText(kind="doi", value=DOI)
@@ -370,3 +376,77 @@ def test_an_add_whose_paper_was_skipped_at_the_prompt_exits_non_zero(
     result = run.invoke(main, ["corpus", "add", "-l", DOI])
 
     assert result.exit_code == 1, result.output
+
+
+# ---------------------------------------------------------------------------
+# An arXiv that could not be reached (Brian, 2026-12-09, #756)
+# ---------------------------------------------------------------------------
+#
+# Neither arXiv source answered, so whether arXiv has the paper is not
+# known: offline, or arXiv down. The next run fetches it by itself, so it
+# is a failure a script retries, never a paper waiting for a person.
+
+ARXIV_ID = "2511.10785"
+UNREACHED = NoArxivText(named=f"arxiv:{ARXIV_ID}", arxiv_id=ARXIV_ID, unreached=True)
+NO_RENDERING = NoArxivText(named=f"arxiv:{ARXIV_ID}", arxiv_id=ARXIV_ID)
+
+
+def test_the_rule_wants_no_file_for_an_arxiv_that_was_not_reached():
+    assert wanted_paper(UNREACHED) is None
+    assert wanted_paper(NO_RENDERING) == ("arxiv", ARXIV_ID)
+
+
+def test_a_sync_whose_arxiv_was_not_reached_fails_and_asks_nothing(
+    run: CliRunner, corpus: None, monkeypatch: pytest.MonkeyPatch
+):
+    a_sync_that_could_not_fetch(monkeypatch, [(f"arxiv:{ARXIV_ID}", UNREACHED)])
+    asked = a_terminal(monkeypatch, [])
+    calls = supplied_calls(monkeypatch)
+
+    result = run.invoke(main, ["corpus", "sync"])
+
+    assert result.exit_code == ExitStatus.FAILED, result.output
+    assert asked == []
+    assert calls == []
+    assert "once the network is back" in " ".join(result.output.split())
+
+
+def test_a_sync_whose_arxiv_paper_has_no_rendering_still_asks(
+    run: CliRunner, corpus: None, monkeypatch: pytest.MonkeyPatch, downloaded: Path
+):
+    """arXiv answered and has no text to give: only the reader's copy
+    answers that, so the prompt stays."""
+    a_sync_that_could_not_fetch(monkeypatch, [(f"arxiv:{ARXIV_ID}", NO_RENDERING)])
+    asked = a_terminal(monkeypatch, [str(downloaded)])
+    calls = supplied_calls(monkeypatch)
+
+    result = run.invoke(main, ["corpus", "sync"])
+
+    assert result.exit_code == ExitStatus.DONE, result.output
+    assert len(asked) == 1
+    assert calls == [(f"arxiv:{ARXIV_ID}", downloaded.resolve())]
+
+
+def test_an_add_whose_arxiv_was_not_reached_asks_nothing(
+    run: CliRunner, corpus: None, monkeypatch: pytest.MonkeyPatch
+):
+    adds: list[list[str]] = []
+
+    def add(
+        root: Path,
+        destination: str,
+        identifiers: Sequence[str],
+        options: AddOptions,
+        **kwargs: object,
+    ) -> Written[AddReport]:
+        adds.append(list(identifiers))
+        return Written(result=added_report(ARXIV_ID, UNREACHED), restored=[])
+
+    monkeypatch.setattr(api, "add", add)
+    asked = a_terminal(monkeypatch, [])
+
+    result = run.invoke(main, ["corpus", "add", "-l", ARXIV_ID])
+
+    assert result.exit_code == ExitStatus.FAILED, result.output
+    assert asked == []
+    assert adds == [[ARXIV_ID]]

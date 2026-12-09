@@ -18,7 +18,9 @@ class ExitStatus(IntEnum):
     DONE = 0
     # It refused, or something it was asked to do failed: a refused add,
     # a paper a sync could not fetch or convert, a pack that does not
-    # validate. The report above the exit says which.
+    # validate. An arXiv that did not answer is this, not INCOMPLETE:
+    # the next run fetches the paper by itself (#756). The report above
+    # the exit says which.
     FAILED = 1
     # click's own, for an option or argument it could not parse. Named so
     # the table is complete; kennis never raises it itself.

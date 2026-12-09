@@ -25,7 +25,7 @@ the status of any command that did not end with `DONE`.
 | Status | Name | Meaning |
 |---|---|---|
 | 0 | DONE | The command did what it was asked. Adding a document already held is `DONE`: nothing needed doing. |
-| 1 | FAILED | Something refused or failed: an add that was refused, a pack that does not validate, a paper a sync could not fetch or convert. The report above it says which. |
+| 1 | FAILED | Something refused or failed: an add that was refused, a pack that does not validate, a paper a sync could not fetch or convert, including one whose host could not be reached, which the next sync tries again. The report above it says which. |
 | 2 | USAGE | An option or argument could not be read. The message names it. |
 | 3 | INCOMPLETE | `kennis corpus sync` did everything it could, and some of a pack's papers still need your own copy: skipped at the prompt, or not asked for because nothing was there to ask on. `kennis corpus status` names them until each is supplied. |
 | 130 | INTERRUPTED | Stopped on request: Ctrl-C, a cancelled confirmation, a stopped task. |

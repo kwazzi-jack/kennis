@@ -356,10 +356,17 @@ def wanted_paper(refusal: Refusal | None) -> tuple[str, str] | None:
     the two refusals a person can fix by fetching the paper themselves,
     through their institution say (Brian, 2026-10-26). Every other refusal
     is not answered by a file, so each front end asks about these alone.
+
+    An arXiv that did not answer at all is not one of them (Brian,
+    2026-12-09, #756): whether arXiv has a rendering is not known, the next
+    run fetches it by itself, and a sync must exit as a failure a script
+    retries rather than as one waiting for a person.
     """
     match refusal:
         case NoPublisherText(kind=kind, value=value):
             return kind, value
+        case NoArxivText(unreached=True):
+            return None
         case NoArxivText(arxiv_id=arxiv_id):
             return "arxiv", arxiv_id
         case _:
