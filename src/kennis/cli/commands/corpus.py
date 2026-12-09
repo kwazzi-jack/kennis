@@ -441,7 +441,10 @@ def sync_command() -> None:
         written = api.sync_corpus(corpus_root, events=shown, on_waiting=say_waiting)
     result = written.result
     report_restored(written.restored)
-    display.operation("Synchronised", describe_sync(result.counts, noun="document"))
+    display.operation(
+        "Synchronised",
+        describe_sync(result.counts, noun="document", not_fetched=len(result.failed)),
+    )
     for action in result.actions:
         display.detail(
             display.sync_marker(action.verdict),

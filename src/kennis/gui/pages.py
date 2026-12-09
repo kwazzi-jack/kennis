@@ -2063,7 +2063,11 @@ def shown_corpus_sync(result: CorpusSync) -> ShownJob:
     if acted:
         notes.append(words.NOT_SEARCHABLE_YET)
     return ShownJob(
-        headline=capitalised(describe_sync(result.counts, noun="document")),
+        headline=capitalised(
+            describe_sync(
+                result.counts, noun="document", not_fetched=len(result.failed)
+            )
+        ),
         role="role-added" if acted else "role-muted",
         items=(
             *wanted,
