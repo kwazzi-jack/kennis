@@ -86,14 +86,28 @@ kennis stores, where, and which actions send anything off the machine.
 
 ## Upgrade
 
+Install again, with the extras you use:
+
 ```
-uv tool upgrade kennis
+uv tool install --force "kennis[mcp]"    # or "kennis" without the MCP server
 ```
+
+`uv tool upgrade kennis` upgrades only within the requirement kennis was
+first installed with: a version pin, a git address and tag, or a folder
+stays as it was given, and only kennis's dependencies move. Installing
+again replaces that requirement with the newest release on PyPI. To see
+what kennis was installed from, run `uv tool list --show-version-specifiers`.
+A development build is such a pinned installation: it is installed from
+its tag, as
+`uv tool install --force "kennis[mcp] @ git+https://github.com/kwazzi-jack/kennis@<tag>"`,
+and the next release replaces it the same way.
 
 A kennis service started by the earlier installation is replaced by the next
 command that finds it idle, because its code differs from the new client's.
-An agent's MCP server is a process of the earlier installation too, so
-restart the agent's session.
+While it runs a task, commands wait for that task to end; `kennis service
+watch` follows the task, and Ctrl-C there cancels it. An agent's MCP server
+is a process of the earlier installation too, so restart the agent's
+session.
 
 ## Next
 

@@ -58,7 +58,7 @@ def status_command() -> None:
         return
     if not answered.get("busy"):
         return
-    for unfinished in unfinished_tasks(connection.connect(corpus_root)):
+    for unfinished in unfinished_tasks(connection.to_the_running_service(corpus_root)):
         name = JOB_KINDS.get(unfinished.kind, unfinished.kind)
         display.detail("~", f"{name}, {unfinished.state}")
         display.next_step(f"kennis service watch {unfinished.id}")
@@ -72,7 +72,7 @@ def watch_command(task_id: str | None) -> None:
     queued. Ctrl-C here cancels it."""
     from kennis.render.words import JOB_KINDS
 
-    link = connection.connect(existing_corpus().corpus_root)
+    link = connection.to_the_running_service(existing_corpus().corpus_root)
     if task_id is None:
         task_id = _the_unfinished_task(link)
     followed = task(link, task_id)

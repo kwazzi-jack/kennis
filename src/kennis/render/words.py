@@ -603,7 +603,8 @@ def waiting_for_another_version(version: str, own: str) -> str:
     )
     return (
         f"the kennis service running {running} and is busy; "
-        "waiting for its task to finish before replacing it"
+        "waiting for its task to finish before replacing it "
+        "(`kennis service watch` follows the task, and Ctrl-C there cancels it)"
     )
 
 
