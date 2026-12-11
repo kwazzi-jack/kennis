@@ -642,25 +642,20 @@ def test_a_conversion_run_is_the_only_moment_there_is_to_report(
     )
 
     # The conversion's runs, which come before the items' own count: that
-    # begins with the (0, 4) said just before the first item starts.
-    first_item = next(
-        position
-        for position, event in enumerate(recorder.events)
-        if isinstance(event, ItemStarted)
+    # begins with the (0, 4) said once every run has converted. Each run is
+    # named by its first document as it starts (#761).
+    items_counted = recorder.events.index(
+        Progress(operation="add", completed=0, total=4)
     )
-    assert recorder.events[first_item - 1] == Progress(
-        operation="add", completed=0, total=4
-    )
-    progress = [
-        event
-        for event in recorder.events[: first_item - 1]
-        if isinstance(event, Progress)
-    ]
+    converting = recorder.events[:items_counted]
+    progress = [event for event in converting if isinstance(event, Progress)]
     assert [(event.completed, event.total) for event in progress] == [
         (0, 2),
         (1, 2),
         (2, 2),
     ]
+    named = [event.item for event in converting if isinstance(event, ItemStarted)]
+    assert named == [str(paths[0]), str(paths[2])]
 
 
 def test_an_add_counts_its_items_as_each_one_finishes(

@@ -794,6 +794,12 @@ def _plan_binaries(
         # fails its own documents and no others. Raised on, it took every
         # run already converted with it, and a 50-PDF add with one bad file
         # in its last run landed nothing after minutes of conversion.
+        #
+        # Named before it converts: the loop that names each item comes
+        # after every conversion, so a sync's bar named the previous paper
+        # for the two hours a textbook took (#761). A run of several is
+        # named by its first.
+        sink.emit(ItemStarted(operation="add", item=str(run[0])))
         try:
             batch = converter.convert(run)
         except ConverterRefused:
