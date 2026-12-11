@@ -456,8 +456,11 @@ class ServiceBusy(KennisError):
     """A stop asked of the service while a task is queued or running, which
     would end the task wherever it was."""
 
-    default_message = "the kennis service is running a task and was left running"
-    default_resolution = "kennis service status"
+    default_message = (
+        "the kennis service is running a task and was left running; "
+        "watch it to see what it is, and press Ctrl-C there to cancel it"
+    )
+    default_resolution = "kennis service watch"
 
 
 class CitationStyleUnreadable(KennisError):
