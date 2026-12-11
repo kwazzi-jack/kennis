@@ -336,6 +336,14 @@ class MineruOptions:
 # document: WebGPU's buffer errors (#696), CUDA's, and running out of memory.
 _GRAPHICS_FAULT: Final = re.compile(r"webgpu|cuda|out of memory|\bgpu\b", re.IGNORECASE)
 
+# Hugging Face refusing MinerU's model download, which happens before any
+# page is read. huggingface_hub sends whatever token it finds - `HF_TOKEN`,
+# or the file `hf auth login` writes - even to a public repository, and a
+# stale one is refused (#760). MinerU's repositories are public, so the run
+# is repeated once without it.
+_REFUSED_DOWNLOAD: Final = re.compile(r"\b40[13] Client Error")
+_WITHOUT_IMPLICIT_TOKEN: Final = {"HF_HUB_DISABLE_IMPLICIT_TOKEN": "1"}
+
 
 def failed_on_graphics_card(reason: str, device: Device) -> bool:
     """Whether MinerU's own error names the graphics card, in a run that
@@ -390,10 +398,29 @@ class MineruConverter:
             staged = _stage(paths, staged_dir)
 
             completed = self._run(sorted(staged_dir.iterdir()), output_dir)
+            if _refused_download(completed) is not None:
+                shutil.rmtree(output_dir)
+                output_dir.mkdir()
+                completed = self._run(
+                    sorted(staged_dir.iterdir()),
+                    output_dir,
+                    environment=_WITHOUT_IMPLICIT_TOKEN,
+                )
             markdown, front_page, stamps, images = _collect(
                 staged, output_dir, Path(temporary) / "unpacked"
             )
 
+        refused = _refused_download(completed)
+        if not markdown and refused is not None:
+            # The converter's failure, not the document's: said once, as
+            # Hugging Face's, rather than as a PDF that would not parse.
+            raise ConverterRefused(
+                f"Hugging Face refused MinerU's model download ({refused}), "
+                "with the token huggingface_hub found and without one. "
+                "MinerU's models are public, so look at HF_ENDPOINT, a proxy, "
+                "or this machine's network",
+                resolution=None,
+            )
         failed = _failure_reason(completed) if completed.returncode != 0 else None
         reason = None if failed is None else f"{failed} ({self._ran_with(failed)})"
         on_card = failed is not None and failed_on_graphics_card(
@@ -474,6 +501,8 @@ class MineruConverter:
         self,
         staged: list[Path],
         output_dir: Path,
+        *,
+        environment: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         document_count = len(staged)
         # The resolved path, not the bare name: a subprocess given the name
@@ -495,7 +524,9 @@ class MineruConverter:
         )
         try:
             return _run_as_group(
-                command, env=self._environment(), timeout=timeout_seconds
+                command,
+                env=self._environment() | (environment or {}),
+                timeout=timeout_seconds,
             )
         except subprocess.TimeoutExpired as expired:
             # The remedy is a longer limit, for a batch too: the limit is per
@@ -1000,6 +1031,15 @@ def _end_group(process: subprocess.Popen[str]) -> None:
     # otherwise hold this open as long as it lives.
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.communicate(timeout=5)
+
+
+def _refused_download(completed: subprocess.CompletedProcess[str]) -> str | None:
+    """Hugging Face's status line when a failed run is its refusal of the
+    model download, and None for any other run."""
+    if completed.returncode == 0:
+        return None
+    found = _REFUSED_DOWNLOAD.search(_failure_reason(completed))
+    return None if found is None else found.group(0)
 
 
 def _failure_reason(completed: subprocess.CompletedProcess[str]) -> str:

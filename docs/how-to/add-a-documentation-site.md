@@ -128,7 +128,7 @@ earlier ways use a list the site itself publishes, so nothing is guessed.
 | way | what kennis reads | used when |
 |---|---|---|
 | Sphinx index | `searchindex.js`, the page list a Sphinx site builds for its own search box | the site was built with Sphinx, as most Read the Docs sites are |
-| sitemap | the sitemaps `robots.txt` names, or `/sitemap.xml` | the site publishes a sitemap |
+| sitemap | the sitemap at your address (`<address>sitemap.xml`, which MkDocs writes), then the sitemaps `robots.txt` names, or `/sitemap.xml` | the site or the project publishes a sitemap |
 | following links | each page's links, breadth first, from the address you gave | neither of the above exists |
 
 Whichever way is used, only pages inside your folder are taken. The way

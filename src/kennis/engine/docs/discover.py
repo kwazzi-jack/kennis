@@ -176,7 +176,7 @@ def discovery_mode(client: httpx.Client, base_url: str) -> str:
         return "sphinx"
     origin = _origin_of(base_url)
     robots = robots_for(client, origin)
-    if _sitemap_urls(client, origin, robots):
+    if _sitemap_urls(client, origin, robots, base_url):
         return "sitemap"
     return "crawl"
 
@@ -490,7 +490,9 @@ def _generic_pages(
             [
                 url
                 for url in _sitemap_pages(
-                    client, _sitemap_urls(client, origin, robots), origin=origin
+                    client,
+                    _sitemap_urls(client, origin, robots, site.base_url),
+                    origin=origin,
                 )
                 if _in_scope(_normalized(url), origin, prefix)
                 and robots.can_fetch(USER_AGENT, url)
@@ -559,24 +561,39 @@ def _nearest_first(urls: list[str], start: str) -> list[str]:
 
 
 def _sitemap_urls(
-    client: httpx.Client, origin: str, robots: RobotFileParser
+    client: httpx.Client, origin: str, robots: RobotFileParser, base_url: str
 ) -> list[str]:
-    """Sitemap files to read.
+    """Sitemap files to read: the project's own first, then the site's.
 
     A `Sitemap:` directive in robots.txt is trusted without a further check,
-    because the site announced it. The conventional `/sitemap.xml` is only
-    used after confirming something is served there.
-    """
-    declared = list(robots.site_maps() or [])
-    if declared:
-        return declared
+    because the site announced it. The conventional `/sitemap.xml`, and the
+    one below a project's own address, are only used after confirming
+    something is served there.
 
-    fallback = urljoin(origin + "/", "sitemap.xml")
+    The project's own is asked for because a site's robots.txt names the
+    site's sitemap, which need not list a project hosted below it: MkDocs
+    writes `<base_url>sitemap.xml` into every build, and vast-pipeline's
+    was the only one that listed its pages (#759).
+    """
+    found = list(robots.site_maps() or [])
+    if not found:
+        found = [
+            url
+            for url in [urljoin(origin + "/", "sitemap.xml")]
+            if _is_served(client, url, origin=origin)
+        ]
+    own = urljoin(base_url if base_url.endswith("/") else base_url + "/", "sitemap.xml")
+    if own not in found and _is_served(client, own, origin=origin):
+        found.insert(0, own)
+    return found
+
+
+def _is_served(client: httpx.Client, url: str, *, origin: str) -> bool:
     try:
-        response = get_within(client, fallback, origin=origin)
+        response = get_within(client, url, origin=origin)
     except httpx.HTTPError:
-        return []
-    return [fallback] if response.status_code == 200 else []
+        return False
+    return response.status_code == 200
 
 
 def _sitemap_pages(
