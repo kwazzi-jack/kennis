@@ -81,8 +81,29 @@ def _say_unknown_settings() -> None:
     display.note(sentence, stderr=True)
 
 
+def _print_version(context: click.Context, given: bool) -> None:
+    """The version, and for a build not from PyPI where it came from: a
+    dev tag carries its release's version, and said nothing else (Brian,
+    2026-12-11). Read only when asked, so no other command pays for it."""
+    if not given or context.resilient_parsing:
+        return
+    from kennis import installation
+
+    found = installation.source()
+    click.echo(f"kennis, version {__version__}" + (f" ({found})" if found else ""))
+    context.exit()
+
+
 @click.group(cls=KennisGroup, context_settings={"help_option_names": ["-h", "--help"]})
-@click.version_option(__version__, "-V", "--version", prog_name="kennis")
+@click.option(
+    "-V",
+    "--version",
+    is_flag=True,
+    expose_value=False,
+    is_eager=True,
+    callback=lambda context, parameter, given: _print_version(context, given),
+    help="Show the version, and where kennis was installed from, and exit.",
+)
 @click.option("-q", "--quiet", is_flag=True, help="Print nothing but failures.")
 @click.option(
     "--no-progress", is_flag=True, help="Suppress live progress bars, not the report."
