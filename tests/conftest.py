@@ -116,10 +116,28 @@ with open(environment["MINERU_FAKE_LOG"], "a", encoding="utf-8") as log:
     mineru = environment.get("MINERU_TELEMETRY_DISABLED", "unset")
     log.write(f"onnx-telemetry={onnx}\n")
     log.write(f"mineru-telemetry={mineru}\n")
+    implicit = environment.get("HF_HUB_DISABLE_IMPLICIT_TOKEN", "unset")
+    log.write(f"hf-implicit-token-off={implicit}\n")
+# MINERU_FAKE_REFUSE_TOKEN: Hugging Face refusing the model download, as a
+# stale token made it do (#760) - `implicit` unless the implicit token is
+# off, `always` whatever is sent.
+refusing = environment.get("MINERU_FAKE_REFUSE_TOKEN", "")
+refused = refusing == "always" or (
+    refusing == "implicit"
+    and environment.get("HF_HUB_DISABLE_IMPLICIT_TOKEN", "") != "1"
+)
 figure = "page_1_image_2.jpg"
 failed = 0
 for given in inputs:
     stem = Path(given).stem
+    if refused:
+        failed += 1
+        print(
+            f"Error: Failed to parse {given}: 401 Client Error. "
+            "(Request ID: Root=1-fake)",
+            file=sys.stderr,
+        )
+        continue
     if environment.get("MINERU_FAKE_SKIP", "\0") in stem:
         failed += 1
         said = environment.get("MINERU_FAKE_ERROR", "[file_corrupted] Failed to load")

@@ -46,6 +46,13 @@ a Mac); nothing else is needed for it. Three settings, `conversion.quality`,
 whether it uses the graphics card, and how many processor threads it may
 take: see the [configuration reference](../reference/configuration.md).
 
+MinerU's models are public, but the Hugging Face library sends any token
+it finds, from `HF_TOKEN` or the file `hf auth login` writes, and refuses
+the download when that token is no longer valid. kennis then downloads
+again without the token. If that is refused too, the conversion stops
+with a message naming Hugging Face; the cause is then the network, a
+proxy, or `HF_ENDPOINT`, not the document.
+
 ## Check it
 
 ```

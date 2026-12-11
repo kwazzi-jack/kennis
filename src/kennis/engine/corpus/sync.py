@@ -64,7 +64,12 @@ from kennis.engine.corpus.schema import (
     SourceFormat,
 )
 from kennis.engine.docs.versions import removed_version, version_in_address
-from kennis.engine.errors import DocumentInvalid, InputError, KennisError
+from kennis.engine.errors import (
+    ConverterRefused,
+    DocumentInvalid,
+    InputError,
+    KennisError,
+)
 from kennis.engine.events import (
     Event,
     EventSink,
@@ -694,6 +699,7 @@ def _fetched_literature(
         ARXIV_DELAY_SECONDS if request_delay_seconds is None else request_delay_seconds
     )
     fetched = 0
+    refused = False
     for action in plan.actions:
         declaration = action.declaration
         if action.verdict == "delete":
@@ -705,6 +711,11 @@ def _fetched_literature(
             )
             continue
         if action.verdict != "write" or declaration is None:
+            continue
+        if refused:
+            # Left for the next sync, without a reason of its own: the
+            # converter's refusal is said once, on the paper that met it.
+            failed.append(action.address)
             continue
         entry = plan.entries[action.address]
         assert isinstance(entry, LiteratureEntry)
@@ -720,28 +731,37 @@ def _fetched_literature(
             source = entry.url
         else:
             source = action.address
-        report = add_literature(
-            collection,
-            [source],
-            AddOptions(
-                identifier=entry.identifier if source != action.address else None,
-                # The pack's citekey, not a derived one. It is the handle
-                # the provider's own prose cites, so a document that
-                # arrived under a citekey kennis invented would answer to
-                # nothing the pack says.
-                citekey=entry.citekey,
-                group=_paper_group(declaration, entry),
-                owner=f"pack:{declaration.pack_id}",
-                pack_sha256=declaration.digest,
-                pack_store=pack_root(store, declaration.pack_id),
-                declared=_declared_bibliography(entry),
-                request_delay_seconds=request_delay_seconds,
-                unpaywall_email=unpaywall_email,
-            ),
-            arxiv=arxiv,
-            client=client,
-            events=progress.inner,
-        )
+        try:
+            report = add_literature(
+                collection,
+                [source],
+                AddOptions(
+                    identifier=entry.identifier if source != action.address else None,
+                    # The pack's citekey, not a derived one. It is the handle
+                    # the provider's own prose cites, so a document that
+                    # arrived under a citekey kennis invented would answer to
+                    # nothing the pack says.
+                    citekey=entry.citekey,
+                    group=_paper_group(declaration, entry),
+                    owner=f"pack:{declaration.pack_id}",
+                    pack_sha256=declaration.digest,
+                    pack_store=pack_root(store, declaration.pack_id),
+                    declared=_declared_bibliography(entry),
+                    request_delay_seconds=request_delay_seconds,
+                    unpaywall_email=unpaywall_email,
+                ),
+                arxiv=arxiv,
+                client=client,
+                events=progress.inner,
+            )
+        except ConverterRefused as error:
+            # Every document's, not this one's: a stale Hugging Face token
+            # was refused 54 times, once a paper (#760).
+            refused = True
+            progress.step()
+            failed.append(action.address)
+            why[action.address] = Quoted(str(error))
+            continue
         progress.step()
         if not any(one.outcome is Outcome.ADDED for one in report.outcomes):
             failed.append(action.address)
