@@ -21,6 +21,7 @@ from kennis.engine.events import (
     FrontmatterUnreadable,
     MetadataUnavailable,
     NoPagesDiscovered,
+    PageIncomplete,
     PassagesCutShort,
     TitleDotStripped,
 )
@@ -83,6 +84,10 @@ def describe_diagnostic(detail: DiagnosticDetail) -> str:
                 f"than {model} "
                 f"reads ({limit} tokens): {who}, so a meaning search does not "
                 "see their end, while the keyword search reads all of it"
+            )
+        case PageIncomplete(url=url, doubts=doubts):
+            return f"the note from '{url}' may not be the whole page: " + "; ".join(
+                doubts
             )
 
 

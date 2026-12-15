@@ -206,6 +206,20 @@ class PassagesCutShort:
     shortened: bool
 
 
+@dataclass(frozen=True, slots=True)
+class PageIncomplete:
+    """A web page whose note looks like less than the page (#87).
+
+    The note is still written - a page cut short is more than none, and
+    the person may know it to be whole - so this says what was seen:
+    each of `doubts` is one sign, as a sentence.
+    """
+
+    code: ClassVar[str] = "page-incomplete"
+    url: str
+    doubts: tuple[str, ...]
+
+
 # Every condition the engine can report that is not an item's outcome.
 # A union rather than a string, so a front end switches on the condition
 # and supplies its own words, and mypy tells whoever adds a seventh that
@@ -220,6 +234,7 @@ type DiagnosticDetail = (
     | MetadataUnavailable
     | NoPagesDiscovered
     | PassagesCutShort
+    | PageIncomplete
 )
 
 

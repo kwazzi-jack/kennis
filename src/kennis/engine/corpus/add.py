@@ -126,6 +126,7 @@ from kennis.engine.events import (
     NoPagesDiscovered,
     OperationFinished,
     Outcome,
+    PageIncomplete,
     Progress,
     Severity,
     TitleDotStripped,
@@ -541,6 +542,13 @@ def _add_one(
             title=record.titles.get(existing),
             refusal=SameContent(document_id=existing),
         )
+    if converted.doubts:
+        sink.emit(
+            Diagnostic(
+                severity=Severity.WARNING,
+                detail=PageIncomplete(url=identifier, doubts=converted.doubts),
+            )
+        )
 
     # The name the file had comes before the heading inside it. A note is
     # something a person wrote and named, and the name they typed is the one
@@ -613,6 +621,8 @@ def write_note(
             original=converted.original_name,
             pack_sha256=pack_sha256,
             quality=converted.quality,
+            reader=converted.reader,
+            reader_version=converted.reader_version,
         ),
     )
 
@@ -1856,6 +1866,8 @@ def _write_paper(
             original=converted.original_name,
             pack_sha256=pack_sha256,
             quality=converted.quality,
+            reader=converted.reader,
+            reader_version=converted.reader_version,
         ),
         bib=Bibliography(
             citekey=citekey,
@@ -2640,6 +2652,8 @@ def _write_page(
             original=converted.original_name,
             pack_sha256=pack_sha256,
             quality=converted.quality,
+            reader=converted.reader,
+            reader_version=converted.reader_version,
         ),
         docs=DocsPage(
             project=page.project,

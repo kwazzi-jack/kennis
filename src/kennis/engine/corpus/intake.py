@@ -25,11 +25,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 from urllib.parse import urlparse
 
 import httpx
 
+from kennis import __version__
 from kennis.engine.bounded import get_bounded
 from kennis.engine.corpus.converters import (
     Converter,
@@ -37,9 +38,16 @@ from kennis.engine.corpus.converters import (
     require_converter,
 )
 from kennis.engine.corpus.schema import ConversionVia, SourceFormat
+
+if TYPE_CHECKING:
+    from kennis.engine.corpus.pages import PageReader, Reading
 from kennis.engine.errors import ConversionFailed, SourceUnreadable
 
-_USER_AGENT: Final = "kennis-corpus-add"
+# Says what is asking and where to find out about it, as the
+# documentation fetcher does, so a site's operator can see who is asking.
+USER_AGENT: Final = (
+    f"kennis-corpus-add/{__version__} (+https://github.com/kwazzi-jack/kennis)"
+)
 _REQUEST_TIMEOUT_SECONDS: Final = 30
 
 # Suffix -> format. Anything not listed and not obviously binary is treated as
@@ -108,11 +116,6 @@ _FENCE_LANGUAGES: Final[dict[str, str]] = {
     ".rs": "rust", ".java": "java", ".rb": "ruby", ".r": "r", ".jl": "julia",
 }  # fmt: skip
 
-# Tags that are page chrome rather than content.
-_CHROME_TAGS: Final = (
-    "script", "style", "nav", "header", "footer", "aside", "noscript",
-)  # fmt: skip
-
 
 @dataclass(frozen=True, slots=True)
 class Converted:
@@ -146,6 +149,14 @@ class Converted:
     # for everything read as text. Written beside the document, which is
     # then a directory; with none, the document stays a single file (#134).
     images: Mapping[str, bytes] = field(default_factory=dict)
+    # The reader of web pages that produced the markdown, and the API or
+    # library version it used (`pages.READERS`); None for anything not read
+    # from a web page. `source.reader` and `source.reader_version`.
+    reader: str | None = None
+    reader_version: str | None = None
+    # What the reader saw that suggests the markdown is not the whole
+    # document, each a sentence; the add warns with them (#87).
+    doubts: tuple[str, ...] = ()
 
 
 def sha256_of(data: bytes) -> str:
@@ -265,31 +276,20 @@ def title_from_markdown(markdown: str, fallback: str) -> str:
     return fallback
 
 
-def convert_html(html: str) -> str:
-    """Generic HTML to markdown for an arbitrary web page.
+def convert_html(html: str, *, base_url: str | None = None) -> str:
+    """Generic HTML to markdown for a whole page: a saved `.html` file, or
+    the last resort for a fetched page nothing better reads.
 
     Not structure-aware: a known documentation renderer has a container worth
     selecting, and that belongs to the fetcher that knows which renderer it is
-    talking to. An arbitrary page has no such container, so this strips chrome
-    instead.
+    talking to; a fetched page goes to `pages.READERS` first. This strips
+    chrome tags instead. `base_url` makes relative links absolute, which a
+    page fetched from an address needs and a saved file has nothing to
+    resolve against.
     """
-    from bs4 import BeautifulSoup
-    from markdownify import markdownify
+    from kennis.engine.corpus.pages.tidy import parsed, whole_page_markdown
 
-    soup = BeautifulSoup(html, "html.parser")
-    for tag_name in _CHROME_TAGS:
-        for node in soup.find_all(tag_name):
-            node.decompose()
-
-    body = soup.body or soup
-    markdown = markdownify(
-        str(body),
-        heading_style="ATX",
-        escape_underscores=False,
-        escape_asterisks=False,
-        escape_misc=False,
-    )
-    return re.sub(r"\n{3,}", "\n\n", markdown).strip() + "\n"
+    return whole_page_markdown(parsed(html), base_url)
 
 
 def html_title(html: str) -> str | None:
@@ -460,21 +460,47 @@ def convert_url(
     PDF stored `%PDF-1.4 ...` as the document body, labelled `via: html`, and
     indexed it.
 
+    **A web page goes to the readers in `pages.READERS`**, which know a
+    platform's API or a forge's raw files, follow a landing page to its
+    document, and otherwise take the page's article (#87).
+
     `client` is supplied by the caller so a test can hand over a transport
     that never touches the network; left out, one is built and closed here.
     """
     owned = client is None
     active = client or httpx.Client(
-        headers={"User-Agent": _USER_AGENT}, follow_redirects=True
+        headers={"User-Agent": USER_AGENT}, follow_redirects=True
     )
     try:
-        response = get_bounded(active, url, timeout=_REQUEST_TIMEOUT_SECONDS)
-        response.raise_for_status()
-    except httpx.HTTPError as error:
-        raise SourceUnreadable(f"could not fetch '{url}': {error}") from error
+        return _read_address(url, active, keep_original, may_follow=True)
     finally:
         if owned:
             active.close()
+
+
+def _read_address(
+    url: str, client: httpx.Client, keep_original: bool, *, may_follow: bool
+) -> Converted:
+    """`convert_url` with its client: the readers that know the address
+    first, then the fetch, then what arrived.
+
+    `may_follow` is False for an address a reader led to, so a landing
+    page is followed to its document and no further.
+    """
+    from kennis.engine.corpus.pages import READERS
+
+    doubts: list[str] = []
+    for reader in READERS:
+        reading = reader.by_address(url, client)
+        taken = _taken(url, reader, reading, client, keep_original, may_follow, doubts)
+        if taken is not None:
+            return taken
+
+    try:
+        response = get_bounded(client, url, timeout=_REQUEST_TIMEOUT_SECONDS)
+        response.raise_for_status()
+    except httpx.HTTPError as error:
+        raise SourceUnreadable(f"could not fetch '{url}': {error}") from error
 
     declared = response.headers.get("content-type", "").split(";")[0].strip().lower()
     suffix = _binary_suffix_for(declared, response.content)
@@ -486,7 +512,9 @@ def convert_url(
     if as_file is not None:
         return _converted_download(url, response.content, as_file, keep_original)
     if declared in _URL_HTML_TYPES or declared in _URL_UNCOMMITTED_TYPES:
-        return _converted_html(url, response, keep_original)
+        return _read_page(
+            url, response, client, keep_original, may_follow=may_follow, doubts=doubts
+        )
     raise SourceUnreadable(
         f"'{url}' answered with '{declared}', which kennis has no converter "
         f"for. Download it yourself and add the file instead."
@@ -609,19 +637,98 @@ def _converted_text(
     )
 
 
-def _converted_html(
-    url: str, response: httpx.Response, keep_original: bool
+def _read_page(
+    url: str,
+    response: httpx.Response,
+    client: httpx.Client,
+    keep_original: bool,
+    *,
+    may_follow: bool,
+    doubts: list[str],
 ) -> Converted:
-    html = response.text
-    markdown = convert_html(html)
-    fallback = html_title(html) or urlparse(url).netloc or url
+    """A fetched HTML page, offered to each reader that knows a page by
+    its markup; the last of them always answers."""
+    from kennis.engine.corpus.pages import READERS, FetchedPage, is_script_shell
+    from kennis.engine.corpus.pages.tidy import parsed
+
+    page = FetchedPage(
+        url=str(response.url),
+        content=response.content,
+        text=response.text,
+        document=parsed(response.text),
+    )
+    if is_script_shell(page.document):
+        raise SourceUnreadable(
+            f"'{url}' is a page its JavaScript draws, and holds no text "
+            "without it. Save the page from a browser and add the file, or "
+            "add a version of the document that is not an application."
+        )
+    for reader in READERS:
+        reading = reader.by_page(page, client)
+        taken = _taken(
+            url,
+            reader,
+            reading,
+            client,
+            keep_original,
+            may_follow,
+            doubts,
+            fallback_title=html_title(response.text),
+        )
+        if taken is not None:
+            return taken
+    raise SourceUnreadable(f"no reader read '{url}'")
+
+
+def _taken(
+    url: str,
+    reader: PageReader,
+    reading: Reading | None,
+    client: httpx.Client,
+    keep_original: bool,
+    may_follow: bool,
+    doubts: list[str],
+    *,
+    fallback_title: str | None = None,
+) -> Converted | None:
+    """What one reader's answer makes of the address, or None to go on to
+    the next reader. A refusal is kept as a doubt; a link that cannot be
+    followed, or may not be, is passed over."""
+    from kennis.engine.corpus.pages import Declined, FollowLink
+
+    if reading is None:
+        return None
+    if isinstance(reading, Declined):
+        doubts.append(reading.reason)
+        return None
+    if isinstance(reading, FollowLink):
+        if not may_follow:
+            return None
+        try:
+            followed = _read_address(
+                reading.url, client, keep_original, may_follow=False
+            )
+        except SourceUnreadable:
+            return None
+        return replace(
+            followed,
+            origin=f"url:{url}",
+            reader=reader.name,
+            reader_version=reader.version,
+            doubts=(*doubts, *followed.doubts),
+        )
+    host = urlparse(url).netloc or url
     return Converted(
-        markdown=markdown,
+        markdown=reading.markdown,
         via="html",
         format="html",
         origin=f"url:{url}",
-        sha256=sha256_of(response.content),
-        original_bytes=response.content if keep_original else None,
+        sha256=sha256_of(reading.content),
+        original_bytes=reading.content if keep_original else None,
         original_name="original.html" if keep_original else None,
-        suggested_title=title_from_markdown(markdown, fallback),
+        suggested_title=reading.title
+        or title_from_markdown(reading.markdown, fallback_title or host),
+        reader=reader.name,
+        reader_version=reader.version,
+        doubts=(*doubts, *reading.doubts),
     )
