@@ -95,6 +95,37 @@ kennis corpus add meeting.md -n
 A note keeps the filename it arrived with. To write one directly instead of
 adding a file, use [`kennis remember`](#write-a-note-directly).
 
+### A web page
+
+```
+kennis corpus add https://example.org/wiki/spaces/OBS/pages/1234 -n
+```
+
+kennis reads a page through whatever its platform publishes for programs,
+and otherwise takes the page's article without the site around it:
+
+| The page | What kennis reads |
+|---|---|
+| Confluence, Cloud or self-hosted | the page's body through Confluence's REST API, every figure at its attachment address; a page that only lists its child pages is listed as an index, with a warning |
+| MediaWiki, such as Wikipedia | the article through the wiki's API, with formulas as TeX |
+| A file on GitHub, GitLab, Gitea or Forgejo | the raw file, not the page around it |
+| A landing page for one document (a DOI's, a repository's, a journal's) | the document it links to; the note keeps the landing page's address |
+| Any other page | its article, found by [trafilatura](https://trafilatura.readthedocs.io/), or the whole page when no article is found |
+
+Each platform is recognised by the shape of its addresses or by what its
+pages say about themselves, so a wiki or a GitLab on your own institution's
+host is read like the public one. A note records which of these read it
+and the version of the API or library used, as `source.reader` and
+`source.reader_version` in its frontmatter.
+
+Relative links and figures in the page are written as full addresses.
+
+When a note looks like less than the page - the text of a cookie banner,
+figures the page draws with JavaScript, or a contents list naming sections
+the note lacks - the add says so with a warning. A page that is only a
+JavaScript application, with no text without it, is refused: save it from
+a browser and add the file instead.
+
 ## A documentation site
 
 ```

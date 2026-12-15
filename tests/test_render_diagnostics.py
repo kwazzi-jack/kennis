@@ -19,6 +19,7 @@ from kennis.engine.events import (
     FrontmatterUnreadable,
     MetadataUnavailable,
     NoPagesDiscovered,
+    PageIncomplete,
     PassagesCutShort,
     TitleDotStripped,
 )
@@ -45,6 +46,10 @@ EVERY_CONDITION: tuple[DiagnosticDetail, ...] = (
         count=3,
         total=40,
         shortened=False,
+    ),
+    PageIncomplete(
+        url="https://kb.example.org/specs",
+        doubts=("1 figure was drawn by the page's JavaScript and is not in the note",),
     ),
 )
 

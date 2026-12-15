@@ -71,12 +71,15 @@ from kennis.engine.errors import (
     KennisError,
 )
 from kennis.engine.events import (
+    Diagnostic,
     Event,
     EventSink,
     ItemFinished,
     OperationFinished,
     Outcome,
+    PageIncomplete,
     Progress,
+    Severity,
 )
 from kennis.engine.frontmatter import split_frontmatter
 from kennis.engine.groups import group_directory
@@ -576,10 +579,10 @@ def _carried_out(
         try:
             if action.verdict == "edited":
                 copied.append(
-                    _kept_as_theirs(collection, record, action, notes, client)
+                    _kept_as_theirs(collection, record, action, notes, client, events)
                 )
                 continue
-            _applied(collection, record, action, notes, client)
+            _applied(collection, record, action, notes, client, events)
         except KennisError as error:
             failed_notes.append(action.address)
             why[action.address] = Quoted(str(error))
@@ -1239,6 +1242,7 @@ def _applied(
     action: Action,
     plan: _Plan,
     client: httpx.Client | None,
+    events: EventSink | None,
 ) -> None:
     """Carry out one action. `keep` and `yours` write nothing; `edited` is
     `_kept_as_theirs`'s."""
@@ -1250,6 +1254,7 @@ def _applied(
     declaration = action.declaration
     assert declaration is not None
     content = _content_of(declaration, plan.entries.get(action.address), client)
+    _warned_of_doubts(content, events)
     group = _declared_group(plan, declaration)
     if action.verdict == "write":
         _written(collection, record, declaration, content, group=group)
@@ -1263,6 +1268,7 @@ def _kept_as_theirs(
     action: Action,
     plan: _Plan,
     client: httpx.Client | None,
+    events: EventSink | None,
 ) -> tuple[str, str]:
     """A pack note the person edited: the edit becomes a note of theirs,
     then the original is the pack's again - rewritten from what the pack
@@ -1275,6 +1281,7 @@ def _kept_as_theirs(
         _removed(collection, held)
     else:
         content = _content_of(declaration, plan.entries.get(action.address), client)
+        _warned_of_doubts(content, events)
         _rewritten(held, declaration, content)
     return held.id, mine.id
 
@@ -1287,6 +1294,26 @@ class _NoteContent:
     # The converter's, for a shipped file that was converted
     # (`source.quality`); None for one read as it is.
     quality: str | None = None
+    # For a note declared by address: the reader of web pages and the
+    # version it used (`source.reader`, `source.reader_version`), the
+    # address, and what suggested the page was not read whole (#87).
+    reader: str | None = None
+    reader_version: str | None = None
+    url: str | None = None
+    doubts: tuple[str, ...] = ()
+
+
+def _warned_of_doubts(content: _NoteContent, events: EventSink | None) -> None:
+    """Say that a note declared by address may not be its whole page, as
+    `corpus add` says it."""
+    if events is None or not content.doubts or content.url is None:
+        return
+    events.emit(
+        Diagnostic(
+            severity=Severity.WARNING,
+            detail=PageIncomplete(url=content.url, doubts=content.doubts),
+        )
+    )
 
 
 # A shipped file read as it is, frontmatter and all. Anything else a pack
@@ -1320,6 +1347,10 @@ def _content_of(
             body=converted.markdown,
             format=converted.format,
             quality=converted.quality,
+            reader=converted.reader,
+            reader_version=converted.reader_version,
+            url=entry.url,
+            doubts=converted.doubts,
         )
     # A content declaration always has one; only a paper, a documentation
     # project or a note declared by address, which a fetch resolves, does not.
@@ -1371,6 +1402,8 @@ def _written(
             origin=f"{ORIGIN_SCHEME}{declaration.pack_id}/{declaration.address}",
             sha256=content_digest(content.body.encode("utf-8")),
             quality=content.quality,
+            reader=content.reader,
+            reader_version=content.reader_version,
         ),
         title=content.title,
         group=group,
@@ -1406,6 +1439,8 @@ def _rewritten(
             sha256=content_digest(content.body.encode("utf-8")),
             pack_sha256=declaration.digest,
             quality=content.quality,
+            reader=content.reader,
+            reader_version=content.reader_version,
         ),
         id_from=document.frontmatter.id_from,
     )

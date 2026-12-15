@@ -132,6 +132,7 @@ dependencies = [
     # Intel Mac). `--remote` uploads to mineru.net and kennis never passes
     # it; its telemetry is turned off by `kennis/telemetry.py` (#687).
     "mineru>=4.2.3,<5",
+    "trafilatura>=2.4,<3",
 ]
 
 [project.optional-dependencies]

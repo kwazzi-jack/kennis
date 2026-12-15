@@ -156,6 +156,14 @@ class Source(BaseModel):
     # `conversion.quality`'s, because the setting's names have changed once
     # and a record must not change meaning with them (Brian, 2026-12-09).
     quality: str | None = None
+    # The reader of web pages that produced the text (`confluence`,
+    # `mediawiki`, `article`, ...: `corpus.pages.READERS`), and the version
+    # of the API or library it used to (`rest/api/v2`, `trafilatura
+    # 2.4.0`), so a note says which interface it came through and a change
+    # of interface can find the notes it touched (Brian, 2026-12-15).
+    # Absent for anything not read from a web page.
+    reader: str | None = None
+    reader_version: str | None = None
 
 
 class DocumentFrontmatter(BaseModel):
