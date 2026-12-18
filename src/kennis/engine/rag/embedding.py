@@ -330,6 +330,9 @@ def _unavailable(
     set with any model, and this is where a pair that does not belong
     together is said, with what kennis knows about the name.
     """
+    reached = _how_reaching_failed(error)
+    if reached is not None:
+        return _unreached(binding, reached)
     where = f" at {binding.host}" if binding.host else ""
     message = (
         f"the {binding.kind} backend {failed}{where}: {error}. {mismatch(binding)}"
@@ -338,6 +341,65 @@ def _unavailable(
         # What the daemon holds, which is what the name has to be one of.
         return EmbeddingUnavailable(message, resolution="ollama list")
     return EmbeddingUnavailable(message)
+
+
+type Unreached = Literal["refused", "timed out", "hung up"]
+
+
+def _how_reaching_failed(error: BaseException) -> Unreached | None:
+    """Whether `error` is the server not answering, and how, or None.
+
+    The cause chain is walked because each client wraps the transport's
+    error in its own: openai's `APITimeoutError` is raised from httpx's
+    `ReadTimeout`, and ollama raises the builtin `ConnectionError` while
+    handling httpx's `ConnectError`, which survives as its context. Without
+    this, every failure got the remedy for a wrong model name (#767).
+
+    A server that closes the connection gives `RemoteProtocolError` when it
+    closes cleanly and `ReadError` (a reset) when the request was still
+    unread, which of the two depending on timing.
+    """
+    import httpx
+
+    seen: BaseException | None = error
+    while seen is not None:
+        if isinstance(seen, httpx.TimeoutException | TimeoutError):
+            return "timed out"
+        if isinstance(seen, httpx.RemoteProtocolError | httpx.ReadError):
+            return "hung up"
+        if isinstance(seen, httpx.ConnectError):
+            return "refused"
+        seen = seen.__cause__ or seen.__context__
+    return None
+
+
+def _unreached(binding: ModelBinding, how: Unreached) -> EmbeddingUnavailable:
+    """What a server that did not answer means, with the remedy for that.
+
+    The model name is not mentioned: nothing was asked of it, so no
+    mismatch can be inferred.
+    """
+    server = _service(binding)
+    if how == "refused":
+        address = binding.host or "OpenAI's service"
+        return EmbeddingUnavailable(
+            f"nothing answered at {address}: start the {binding.kind} server "
+            "there, or set embedding.base_url to the address it listens on",
+            resolution="ollama serve" if binding.kind == "ollama" else None,
+        )
+    if how == "hung up":
+        return EmbeddingUnavailable(
+            f"{server} closed the connection without answering. Restarting "
+            "the server is the usual remedy; its own log says why it stopped"
+        )
+    seconds = load_settings().embedding.timeout_seconds
+    return EmbeddingUnavailable(
+        f"{server} accepted the request and did not answer within {seconds} s, "
+        "so kennis stopped waiting. A server that cannot start its model "
+        "behaves like this: restart it. If it was loading a large model, "
+        "raise embedding.timeout_seconds",
+        resolution="ollama ps" if binding.kind == "ollama" else None,
+    )
 
 
 def mismatch(binding: ModelBinding) -> str:
@@ -541,9 +603,12 @@ def _ensure_ollama(binding: ModelBinding, events: EventSink | None) -> None:
     """
     from ollama import Client
 
+    # The list has the time limit; the pull has none, since a download of
+    # gigabytes answers nothing until it is done.
+    held_by = Client(host=binding.host, timeout=_time_limit())
     client = Client(host=binding.host)
     try:
-        held = {str(entry.model) for entry in client.list().models if entry.model}
+        held = {str(entry.model) for entry in held_by.list().models if entry.model}
     except Exception:
         # Listing is a convenience, not a gate. If the daemon cannot be asked
         # what it holds, the embed call that follows produces the real error,
@@ -687,6 +752,11 @@ class _Tokenizer(Protocol):
     def encode_batch(self, texts: list[str]) -> Sequence[_Encoded]: ...
 
 
+def _time_limit() -> float:
+    """Seconds a network backend may take over one request (#767)."""
+    return float(load_settings().embedding.timeout_seconds)
+
+
 class _OllamaEmbedder:
     def __init__(self, binding: ModelBinding) -> None:
         self._binding = binding
@@ -694,7 +764,7 @@ class _OllamaEmbedder:
     def embed(self, texts: list[str]) -> np.ndarray:
         from ollama import Client
 
-        response = Client(host=self._binding.host).embed(
+        response = Client(host=self._binding.host, timeout=_time_limit()).embed(
             model=self._binding.model, input=texts
         )
         return np.array(response.embeddings, dtype=np.float32)
@@ -716,9 +786,9 @@ class _OpenAiEmbedder:
         # nothing, so it is passed only when there is one. Concern #131.
         key = credential(load_settings().embedding.api_key_env)
         client = (
-            OpenAI(base_url=self._binding.host, api_key=key)
+            OpenAI(base_url=self._binding.host, api_key=key, timeout=_time_limit())
             if key
-            else OpenAI(base_url=self._binding.host)
+            else OpenAI(base_url=self._binding.host, timeout=_time_limit())
         )
         # Floats from any other server: the API's own default, which every
         # compatible server supports. The client asks for base64 unless told

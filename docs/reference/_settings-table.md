@@ -12,6 +12,7 @@ How chunks and queries become vectors.
 | `normalise` | `bool` | `True` | Scale vectors to unit length, so cosine is a dot product. |
 | `batch_size` | `int` | `64` | Texts per backend request. |
 | `base_url` | `str` | `""` | Server address. Unused for fastembed. |
+| `timeout_seconds` | `int` | `300` | Seconds to wait for the ollama or OpenAI-compatible server to answer one request before giving up. Unused for fastembed. |
 | `api_key_env` | `str` | `OPENAI_API_KEY` | Environment variable holding the key, for hosted backends. |
 
 ### `[chunking]`

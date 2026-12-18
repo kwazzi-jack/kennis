@@ -44,7 +44,9 @@ def ollama_lacking_everything(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     pulled: list[str] = []
 
     class Client:
-        def __init__(self, host: str | None = None) -> None:
+        def __init__(
+            self, host: str | None = None, timeout: float | None = None
+        ) -> None:
             self.host = host
 
         def list(self) -> SimpleNamespace:

@@ -467,6 +467,7 @@ SETTING_NAMES: Final[dict[str, str]] = {
     "corpus.root": "Corpus folder",
     "embedding.normalise": "Unit-length vectors",
     "embedding.batch_size": "Passages per request",
+    "embedding.timeout_seconds": "Time limit per request (seconds)",
     "embedding.api_key_env": "Variable holding the OpenAI key",
     "chunking.overlap": "Passage overlap",
     "retrieval.context_method": "Way to match in a project",
@@ -530,6 +531,11 @@ SETTING_TIPS: Final[dict[str, str]] = {
     "embedding.batch_size": (
         "How many passages are sent to the meaning search at once while "
         "indexing. Larger is faster and uses more memory."
+    ),
+    "embedding.timeout_seconds": (
+        "How long to wait for the server to answer one request before "
+        "giving up. The first request loads the model, which can take a "
+        "minute or more; 300 is five minutes."
     ),
     "embedding.api_key_env": (
         "The environment variable kennis reads the OpenAI key from, and "

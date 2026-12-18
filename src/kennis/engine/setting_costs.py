@@ -58,6 +58,7 @@ _COSTS: Final[dict[str, tuple[SettingCost, ...]]] = {
     # How many passages go to the backend at once - a build's speed, not
     # what is built.
     "embedding.batch_size": ("next_index",),
+    "embedding.timeout_seconds": ("next_search", "next_index"),
     "embedding.api_key_env": ("next_search",),
     "chunking.overlap": ("rebuild",),
     # Which legs run is read at the search; whether a bundle's index has

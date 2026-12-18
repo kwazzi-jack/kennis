@@ -120,6 +120,19 @@ class EmbeddingSettings(BaseModel):
         description="Server address. Unused for fastembed.",
         examples=['"http://localhost:11434"    (ollama)'],
     )
+    # Generous on purpose (#767): the first request loads the model, a
+    # minute or more for a large one, and a batch on a CPU is slow. The
+    # limit is for a server that accepted the request and will never
+    # answer, which otherwise held an index for 26 minutes.
+    timeout_seconds: int = Field(
+        default=300,
+        ge=1,
+        le=86400,
+        description=(
+            "Seconds to wait for the ollama or OpenAI-compatible server to "
+            "answer one request before giving up. Unused for fastembed."
+        ),
+    )
     api_key_env: str = Field(
         default="OPENAI_API_KEY",
         min_length=1,
