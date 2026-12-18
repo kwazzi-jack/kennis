@@ -202,7 +202,7 @@ def _blocks(text: str) -> list[_Block]:
     if not text.strip():
         return []
 
-    offsets = _line_offsets(text)
+    offsets = line_offsets(text)
     tokens = _PARSER.parse(text)
     blocks: list[_Block] = []
 
@@ -257,7 +257,7 @@ def _heading_title(tokens: Sequence[Token], position: int) -> str | None:
     return stripped or None
 
 
-def _line_offsets(text: str) -> list[int]:
+def line_offsets(text: str) -> list[int]:
     """The character offset each line starts at, plus a final `len(text)`.
 
     This is what turns markdown-it's `[start_line, end_line)` token maps into
@@ -376,7 +376,7 @@ def _split_structurally(
 def _line_starts(text: str, start: int, end: int) -> list[int]:
     """The offset of every line that starts inside `[start, end)`.
 
-    A `\\n` scan, as `_line_offsets` is, for the same reason.
+    A `\\n` scan, as `line_offsets` is, for the same reason.
     """
     starts = [start]
     position = start
