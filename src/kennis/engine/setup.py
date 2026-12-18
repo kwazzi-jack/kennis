@@ -132,6 +132,10 @@ _ALSO_OFFERED: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
         for key in ("embedding.normalise", "embedding.batch_size")
         for backend in _EMBEDDING_BACKENDS
     ),
+    *(
+        ("embedding.timeout_seconds", (("embedding.backend", backend),))
+        for backend in ("ollama", "openai")
+    ),
     ("embedding.api_key_env", (("embedding.backend", "openai"),)),
     ("chunking.overlap", ()),
     ("retrieval.context_method", ()),

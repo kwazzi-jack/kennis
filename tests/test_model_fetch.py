@@ -114,7 +114,9 @@ def _fake_ollama(
     monkeypatch: pytest.MonkeyPatch, held: list[str], pulled: list[str]
 ) -> None:
     class _Client:
-        def __init__(self, host: str | None = None) -> None:
+        def __init__(
+            self, host: str | None = None, timeout: float | None = None
+        ) -> None:
             self.host = host
 
         def list(self) -> object:
@@ -190,7 +192,9 @@ def test_an_unreachable_ollama_does_not_stop_the_attempt(
     it is a better error than one invented here."""
 
     class _Client:
-        def __init__(self, host: str | None = None) -> None:
+        def __init__(
+            self, host: str | None = None, timeout: float | None = None
+        ) -> None:
             pass
 
         def list(self) -> object:

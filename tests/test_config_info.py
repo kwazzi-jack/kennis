@@ -93,6 +93,7 @@ def test_a_section_describes_each_of_its_settings_once():
         "embedding.normalise",
         "embedding.batch_size",
         "embedding.base_url",
+        "embedding.timeout_seconds",
         "embedding.api_key_env",
         "embedding.api_key",
     ]

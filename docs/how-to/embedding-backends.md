@@ -63,6 +63,15 @@ asked for by naming it, not a surprise - but note that a name is a name, and
 a large one pulls a large model. `mxbai-embed-large` is 669 MB. A name ollama
 does not recognise is a 404, so a typo is an error rather than a download.
 
+kennis waits `embedding.timeout_seconds` (300 by default) for the server to
+answer each request, for ollama and for any OpenAI-compatible server. The
+first request also loads the model, so a large model on a slow disk may
+need more. When a request fails, kennis says how: nothing answered at the
+address, the server closed the connection, or it accepted the request and
+never answered. The last is what a server does when it cannot start its
+model, for instance one left running from before ollama was upgraded;
+restarting the server is the remedy.
+
 ## openai
 
 ```
