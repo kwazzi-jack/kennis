@@ -42,7 +42,6 @@ from kennis.gui.responses import (
     problem_page,
     refused,
     refused_a_post,
-    written,
 )
 from kennis.gui.routes.jobs import started
 from kennis.holdings import (
@@ -119,7 +118,7 @@ def make_a_version_current(request: Request, form: PostedForm) -> Response:
             return _tree(request, "docs", problem=str(error))
         return refused_a_post(request, str(error), resolution=error.resolution)
     if from_htmx(request):
-        return written(_tree(request, "docs"))
+        return _tree(request, "docs")
     return RedirectResponse("/collection/docs", status_code=303)
 
 
@@ -168,7 +167,7 @@ def remove_a_version(request: Request, form: PostedForm) -> Response:
             return _tree(request, "docs", problem=str(error))
         return refused_a_post(request, str(error), resolution=error.resolution)
     if from_htmx(request):
-        return written(_tree(request, "docs", moved=True))
+        return _tree(request, "docs", moved=True)
     return RedirectResponse("/collection/docs", status_code=303)
 
 
@@ -386,7 +385,7 @@ def move_from_the_tree(request: Request, form: PostedForm) -> Response:
         return refused_a_post(request, str(error), resolution=error.resolution)
     if from_htmx(request):
         notes = tuple(describe_change(change) for change in restored)
-        return written(_tree(request, collection, notes=notes, moved=True))
+        return _tree(request, collection, notes=notes, moved=True)
     return RedirectResponse(f"/collection/{collection}", status_code=303)
 
 
@@ -461,7 +460,7 @@ def remove_from_the_tree(request: Request, form: PostedForm) -> Response:
             return _tree(request, collection, problem=str(error))
         return refused_a_post(request, str(error), resolution=error.resolution)
     if from_htmx(request):
-        return written(_tree(request, collection, moved=True))
+        return _tree(request, collection, moved=True)
     return RedirectResponse(f"/collection/{collection}", status_code=303)
 
 
@@ -506,25 +505,23 @@ def return_the_corpus(request: Request, form: PostedForm) -> Response:
     except KennisError as error:
         return refused_a_post(request, str(error), resolution=error.resolution)
     changed = bool(returned.added or returned.removed or returned.changed)
-    return written(
-        TEMPLATES.TemplateResponse(
-            request,
-            "returned.html",
-            {
-                "returned_heading": words.RETURNED_HEADING,
-                "returned": words.returned(
-                    describe_returned(
-                        returned.commit,
-                        added=returned.added,
-                        removed=returned.removed,
-                        changed=returned.changed,
-                    )
-                ),
-                "changed": changed,
-                "returned_index": words.RETURNED_INDEX,
-                "index_now": words.INDEX_NOW,
-            },
-        )
+    return TEMPLATES.TemplateResponse(
+        request,
+        "returned.html",
+        {
+            "returned_heading": words.RETURNED_HEADING,
+            "returned": words.returned(
+                describe_returned(
+                    returned.commit,
+                    added=returned.added,
+                    removed=returned.removed,
+                    changed=returned.changed,
+                )
+            ),
+            "changed": changed,
+            "returned_index": words.RETURNED_INDEX,
+            "index_now": words.INDEX_NOW,
+        },
     )
 
 
@@ -544,4 +541,4 @@ def put_back(request: Request, form: PostedForm) -> Response:
         )
     except KennisError as error:
         return refused_a_post(request, str(error), resolution=error.resolution)
-    return written(RedirectResponse("/activity", status_code=303))
+    return RedirectResponse("/activity", status_code=303)

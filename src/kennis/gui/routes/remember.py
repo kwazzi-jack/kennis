@@ -26,7 +26,6 @@ from kennis.gui.responses import (
     PostedForm,
     action_page,
     from_htmx,
-    written,
 )
 from kennis.render.words import describe_change
 from kennis.service.jobs import Jobs
@@ -141,16 +140,14 @@ def accept_remembered(request: Request, form: PostedForm) -> HTMLResponse:
         return action_page(
             request, "/remember", "forms/remember.html", _remember_context(outcome)
         )
-    return written(
-        TEMPLATES.TemplateResponse(
-            request,
-            "outcome.html",
-            {
-                "outcome": outcome,
-                # The fields a written note empties are drawn again, and
-                # with their hints, which they lost when drawn without them.
-                "placeholder": words.REMEMBER_PLACEHOLDER,
-                "title_hint": words.TITLE_HINT,
-            },
-        )
+    return TEMPLATES.TemplateResponse(
+        request,
+        "outcome.html",
+        {
+            "outcome": outcome,
+            # The fields a written note empties are drawn again, and
+            # with their hints, which they lost when drawn without them.
+            "placeholder": words.REMEMBER_PLACEHOLDER,
+            "title_hint": words.TITLE_HINT,
+        },
     )

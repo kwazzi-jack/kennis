@@ -16,6 +16,7 @@ protect. Concern #309.
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ from kennis.gui import words
 from kennis.gui.app import build_app
 from kennis.gui.responses import REVISION_HEADER
 from kennis.gui.theme import CSS_COLOURS, css_variables
+from kennis.publishing import exclusively
 from kennis.render.theme import ANSI_COLOURS, ROLES
 from kennis.service.serve import ANY_PORT, HOST
 
@@ -732,6 +734,40 @@ def test_a_finished_index_job_answers_with_the_revision_it_left(
     answer = client.get(f"/job/{job.id}/outcome", headers={"HX-Request": "true"})
 
     assert answer.headers[REVISION_HEADER] == client.get("/revision").json()["revision"]
+
+
+def test_a_post_is_answered_while_a_publish_holds_the_corpus(
+    corpus: Path, client: TestClient
+):
+    """Reading the commit for `X-Kennis-Revision` must not wait for a
+    publish (#774). Through the reader lock it did: with a terminal's add
+    holding the corpus every post from the window waited for it, and a
+    test that held the corpus until its post was answered never ended."""
+    admitted(client)
+    holding = threading.Event()
+    release = threading.Event()
+
+    def publishes() -> None:
+        with exclusively(existing_corpus().corpus_root):
+            holding.set()
+            release.wait(30)
+
+    publisher = threading.Thread(target=publishes, daemon=True)
+    publisher.start()
+    assert holding.wait(10)
+    answers: list[int] = []
+    poster = threading.Thread(
+        target=lambda: answers.append(client.post("/quit").status_code),
+        daemon=True,
+    )
+    try:
+        poster.start()
+        poster.join(10)
+    finally:
+        release.set()
+        publisher.join(10)
+
+    assert answers, "the post waited for the publish"
 
 
 def test_a_search_does_not_answer_with_the_revision(corpus: Path, client: TestClient):

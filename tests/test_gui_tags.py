@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from annotating import ANNOTATIONS, Target, tagged
 from kennis.engine.context.bundle import init_bundle
 from kennis.gui.app import build_app
+from kennis.gui.responses import REVISION_HEADER
 from kennis.links import context_link, link_to
 from test_cli_tags import PAPER_ID, SOLVING, chunk_holding, indexed_paper, run
 
@@ -111,6 +112,49 @@ def test_a_name_with_a_space_is_refused_and_nothing_written(corpus: Path):
 
     assert "not a tag name" in answer.text
     assert not (corpus / ANNOTATIONS).exists()
+
+
+def test_a_tag_made_here_answers_with_the_revision_it_left(corpus: Path):
+    """The tab keeps the revision its page was drawn at and asks to reload
+    when the corpus has moved past it. A tag made here moved it, and the
+    tab asked as though something else had (#774)."""
+    client = opened()
+    before = client.get("/revision").json()["revision"]
+    form = page_of(client, f"/tags/add?link={link_to(PAPER_ID, None)}").select_one(
+        "form.tag"
+    )
+    assert form is not None
+
+    answer = client.post(
+        str(form["action"]),
+        data=fields_of(form, names="calibration"),
+        headers={"HX-Request": "true"},
+    )
+
+    after = client.get("/revision").json()["revision"]
+    assert answer.status_code == 200, answer.text
+    assert after != before
+    assert answer.headers[REVISION_HEADER] == after
+
+
+def test_a_refused_tag_answers_without_a_revision(corpus: Path):
+    """A post that wrote nothing must not move the tab's revision: one that
+    did would hide a terminal's write made since the page was drawn."""
+    client = opened()
+    before = client.get("/revision").json()["revision"]
+    form = page_of(client, f"/tags/add?link={link_to(PAPER_ID, None)}").select_one(
+        "form.tag"
+    )
+    assert form is not None
+
+    answer = client.post(
+        str(form["action"]),
+        data=fields_of(form, names="phase calibration"),
+        headers={"HX-Request": "true"},
+    )
+
+    assert client.get("/revision").json()["revision"] == before
+    assert REVISION_HEADER not in answer.headers
 
 
 def test_a_context_hit_is_tagged_in_its_project(

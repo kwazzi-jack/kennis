@@ -10,17 +10,19 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Final
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.datastructures import FormData
 from fastapi.responses import (
     HTMLResponse,
 )
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from kennis.context import Context, existing_corpus
@@ -34,6 +36,7 @@ from kennis.engine.errors import (
     TaskStopped,
 )
 from kennis.engine.history.history import HistoryEntry
+from kennis.engine.history.repository import Repository
 from kennis.engine.tags import ANNOTATIONS_SCOPE
 from kennis.gui import words
 from kennis.gui.icons import icon
@@ -468,17 +471,62 @@ REVISION_HEADER: Final = "X-Kennis-Revision"
 
 
 def written[Answer: Response](answer: Answer) -> Answer:
-    """`answer`, saying which commit this window's own write left.
+    """`answer`, saying which commit a job of this window's left.
 
-    The banner that says something *else* changed the corpus compares the
-    revision on focus with the one the page last knew. Fixed at page load,
-    it took the window's own add, note or move for someone else's, because
-    none of those reloads the page. `revision.js` moves the page's revision
-    to this header's value, on the responses to writes and to nothing else -
-    a search answering it would hide a terminal's write behind a keystroke.
+    Only for a job's outcome: the job commits in the background after its
+    POST was answered, so `mark_own_writes` saw nothing move. Every write
+    made while a request runs is marked there, without the route asking.
     """
     answer.headers[REVISION_HEADER] = revision(existing_corpus()) or ""
     return answer
+
+
+def _revision_now() -> str | None:
+    """The corpus's commit, or None with no corpus or before its first.
+
+    **Not through `holdings.revision`, which reads under the corpus's reader
+    lock.** That lock waits for a publish, so with a terminal's
+    `kennis corpus add` holding the corpus every post from the window waited
+    for it to finish - and a test holding the corpus until its post was
+    answered never ended.
+    One ref is read, and git moves a ref atomically, so no lock is needed
+    to see a whole commit.
+    """
+    try:
+        return Repository(existing_corpus().corpus_root).head()
+    except CorpusNotFound:
+        return None
+
+
+def mark_own_writes(app: FastAPI) -> None:
+    """Answer every request that moved the corpus's commit with that commit.
+
+    The dialog saying something *else* changed the corpus compares the
+    revision on focus with the one the page last knew, and `revision.js`
+    moves the page's revision to this header's value. Each route once
+    called `written` itself, and most did not: a tag or an annotation made
+    in a tab asked that same tab to reload (#774). Decided here, once, by
+    whether the commit moved, so a route added later cannot forget.
+
+    **Only when it moved.** A post that wrote nothing carries no header: one
+    that did would hide a terminal's write made since the page was drawn,
+    and a search answering it would hide one behind a keystroke. A terminal
+    write landing during this window's own request is taken as the
+    window's; that interval is one request long.
+    """
+
+    @app.middleware("http")
+    async def mark_written(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return await call_next(request)
+        before = await run_in_threadpool(_revision_now)
+        answer = await call_next(request)
+        after = await run_in_threadpool(_revision_now)
+        if after is not None and after != before:
+            answer.headers[REVISION_HEADER] = after
+        return answer
 
 
 def _drawn_at() -> str:
