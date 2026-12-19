@@ -14,6 +14,7 @@ import os
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 import uvicorn
@@ -347,6 +348,92 @@ def test_copy_on_the_bar_puts_the_selected_words_on_the_clipboard(
     assert page.evaluate("navigator.clipboard.readText()") == (
         "4 says calibration solves"
     )
+
+
+PARAGRAPH_4 = (
+    "Paragraph 4 says calibration solves for the gains of each antenna "
+    "over an interval chosen for the signal to noise."
+)
+PARAGRAPH_3 = PARAGRAPH_4.replace("Paragraph 4", "Paragraph 3")
+
+# From the start of paragraph 3 into the first word of paragraph 4.
+_SELECT_ACROSS = """() => {
+  const blocks = Array.from(document.querySelectorAll('article [data-source]'));
+  const third = blocks.find((block) => block.textContent.includes('Paragraph 3'));
+  const fourth = blocks.find((block) => block.textContent.includes('Paragraph 4'));
+  const firstText = (block) =>
+    document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode();
+  const range = document.createRange();
+  range.setStart(firstText(third), 0);
+  range.setEnd(firstText(fourth), 'Para'.length);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}"""
+
+
+def triple_clicked_paragraph_4(page: playwright.Page) -> None:
+    """Paragraph 4 selected as a reader selects a paragraph, once the bar
+    has been offered for it."""
+    page.locator("article [data-source]", has_text="Paragraph 4").click(click_count=3)
+    page.wait_for_selector(".selection-bar .copy-selection", state="visible")
+
+
+def copied_by_the_bar(page: playwright.Page) -> str:
+    page.click(".selection-bar .copy-selection")
+    page.wait_for_function(
+        "() => document.querySelector('.copy-selection span').textContent === 'Copied'"
+    )
+    return str(page.evaluate("navigator.clipboard.readText()"))
+
+
+def test_a_triple_clicked_paragraph_is_copied_without_the_break_after_it(
+    driver: playwright.Playwright, served: str
+) -> None:
+    """The browser ends a triple-click at the start of the next paragraph,
+    so the copy carried the break between them as two newlines (#775)."""
+    page = a_document_page(driver, served)
+    triple_clicked_paragraph_4(page)
+
+    assert copied_by_the_bar(page) == PARAGRAPH_4
+
+
+def test_the_browser_s_own_copy_of_a_triple_clicked_paragraph_ends_with_it(
+    driver: playwright.Playwright, served: str
+) -> None:
+    page = a_document_page(driver, served)
+    triple_clicked_paragraph_4(page)
+
+    page.keyboard.press("Control+C")
+
+    assert page.evaluate("navigator.clipboard.readText()") == PARAGRAPH_4
+
+
+def test_a_triple_clicked_paragraph_is_annotated_in_that_paragraph(
+    driver: playwright.Playwright, served: str
+) -> None:
+    """Annotate names the blocks the selection begins and ends in; ended in
+    the next paragraph, the annotation reached into a block not chosen."""
+    page = a_document_page(driver, served)
+    triple_clicked_paragraph_4(page)
+
+    with page.expect_request("**/annotate/located") as asked:
+        page.click(".selection-bar .annotate-selection")
+
+    sent = parse_qs(asked.value.post_data or "")
+    assert sent["first"] == sent["last"]
+
+
+def test_two_paragraphs_are_copied_with_one_blank_line_between(
+    driver: playwright.Playwright, served: str
+) -> None:
+    """As the browser's own copy joins them: the space between blocks on the
+    page is not text, and was copied as a third newline."""
+    page = a_document_page(driver, served)
+    page.evaluate(_SELECT_ACROSS)
+    page.wait_for_selector(".selection-bar .copy-selection", state="visible")
+
+    assert copied_by_the_bar(page) == f"{PARAGRAPH_3}\n\nPara"
 
 
 def test_a_menu_is_placed_against_the_window_whatever_its_card_s_transform(
