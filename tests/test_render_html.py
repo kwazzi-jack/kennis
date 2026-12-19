@@ -19,6 +19,7 @@ Measured on the three papers actually held, not assumed:
 
 from __future__ import annotations
 
+import pytest
 from bs4 import BeautifulSoup
 
 from kennis.engine.rag.chunking import ChunkParameters, chunk_document
@@ -435,6 +436,86 @@ def test_the_chunker_and_the_reader_address_the_same_text():
     for sentence in chunk.text.split("\n\n"):
         if sentence.strip():
             assert sentence.strip() in inside
+
+
+# Characters `str.splitlines` breaks a line at and markdown-it does not. A
+# PDF's page break reaches the markdown as a form feed; a textbook held on
+# tina carried 40 vertical tabs and 32 form feeds, and its marks landed 47
+# lines late (#769).
+_NOT_LINE_BREAKS_FOR_MARKDOWN = [
+    "\x0b",
+    "\x0c",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x85",
+    "\u2028",
+    "\u2029",
+]
+
+
+def _paragraphs_with(character: str) -> str:
+    """Twelve paragraphs, each of the first eight carrying `character`
+    mid-sentence, so every paragraph after them is preceded by eight."""
+    return (
+        "\n\n".join(
+            f"Paragraph number {number}{character if number < 8 else ''} ends here."
+            for number in range(12)
+        )
+        + "\n"
+    )
+
+
+@pytest.mark.parametrize("character", _NOT_LINE_BREAKS_FOR_MARKDOWN)
+def test_a_mark_lands_on_its_chunk_whatever_python_calls_a_line(character: str):
+    body = _paragraphs_with(character)
+    document = RagDocument(
+        id="d", collection="notes", text=body, source_path="d.md", metadata={}
+    )
+    chunks = chunk_document(
+        document, collection="notes", parameters=ChunkParameters(size=60, overlap=0)
+    )
+    late = [chunk for chunk in chunks if "Paragraph number 9 " in chunk.text]
+    assert late, "the sample must give paragraph 9 a chunk of its own to be a test"
+    chunk = late[0]
+
+    rendered = to_html(
+        body,
+        marked=MarkedRange(start=chunk.char_start, end=chunk.char_end, anchor="hit"),
+    )
+
+    assert 'id="hit"' in rendered
+    inside = rendered[rendered.index('id="hit"') :].partition("</div>")[0]
+    shown = BeautifulSoup(inside, "html.parser").get_text()
+    held = {
+        number
+        for number in range(12)
+        if f"Paragraph number {number}" in shown
+        and f"Paragraph number {number}" in chunk.text
+    }
+    stray = {
+        number
+        for number in range(12)
+        if f"Paragraph number {number} " in shown
+        or f"Paragraph number {number}{character}" in shown
+    } - held
+    assert 9 in held
+    assert not stray
+
+
+@pytest.mark.parametrize("character", _NOT_LINE_BREAKS_FOR_MARKDOWN)
+def test_a_block_says_where_its_markdown_is_whatever_python_calls_a_line(
+    character: str,
+):
+    body = _paragraphs_with(character)
+
+    rendered = BeautifulSoup(to_html(body, source_offsets=True), "html.parser")
+
+    for paragraph in rendered.find_all("p", recursive=False):
+        source = paragraph.get("data-source")
+        assert isinstance(source, str)
+        start, end = (int(part) for part in source.split())
+        assert body[start:end].strip() == paragraph.get_text().strip()
 
 
 def test_a_leading_heading_that_repeats_the_title_is_dropped():

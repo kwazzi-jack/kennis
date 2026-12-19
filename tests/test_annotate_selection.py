@@ -21,13 +21,14 @@ from kennis.engine.annotations import (
     visible_words,
 )
 from kennis.engine.errors import KennisError
-from kennis.render.html import _line_offsets, drawn_text, to_html
+from kennis.engine.rag.chunking import line_offsets
+from kennis.render.html import drawn_text, to_html
 
 
 def blocks_of(body: str) -> list[Span]:
     """Each paragraph of `body` as the page's `data-source` gives it: from
     its first line's offset to the offset after its last line."""
-    offsets = _line_offsets(body)
+    offsets = line_offsets(body)
     spans: list[Span] = []
     start: int | None = None
     for line, (begin, end) in enumerate(pairwise(offsets)):

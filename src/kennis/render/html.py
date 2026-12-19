@@ -61,6 +61,9 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
+# The chunker's own walk and not a copy (#769): a chunk's offsets come from
+# markdown-it's line numbers through it, and a mark goes back the same way.
+from kennis.engine.rag.chunking import line_offsets
 from kennis.render.words import DOCS_SITE
 
 # What stands in for an image that is not shown. Two different facts,
@@ -582,7 +585,7 @@ def _wrapped(tokens: list[Token], markdown: str, marked: MarkedRange) -> list[To
     because a chunk is one passage: marking each paragraph separately
     would read as three matches where the index recorded one.
     """
-    offsets = _line_offsets(markdown)
+    offsets = line_offsets(markdown)
     # `-1` because an offset that falls inside a line belongs to that
     # line, and `bisect_right` returns the line after it.
     first_line = max(0, bisect_right(offsets, marked.start) - 1)
@@ -640,7 +643,7 @@ def _with_runs(
     mark's `<div>`, which has no source position - so the two nest, and a
     browser does not close one early and redraw the page its own way.
     """
-    offsets = _line_offsets(markdown)
+    offsets = line_offsets(markdown)
     # `-1` because an offset inside a line belongs to that line; `end` is
     # exclusive, so `bisect_left` gives the line after the band.
     reaches = [
@@ -691,7 +694,7 @@ def _with_runs(
 def _mark_sources(tokens: list[Token], markdown: str) -> None:
     """Each top-level block's `data-source`: where its lines are in
     `markdown`, by the line rule `_wrapped` reads them back with."""
-    offsets = _line_offsets(markdown)
+    offsets = line_offsets(markdown)
     for token in tokens:
         if token.level != 0 or token.nesting == -1 or token.map is None:
             continue
@@ -724,19 +727,6 @@ def _closes_at(tokens: list[Token], position: int) -> int:
         if depth == 0:
             return index + 1
     return len(tokens)
-
-
-def _line_offsets(text: str) -> list[int]:
-    """The character offset each line starts at.
-
-    The same walk `rag/chunking.py::_blocks` does in the other
-    direction: it turns markdown-it's line numbers into offsets to
-    record a chunk, and this turns them back to find it again.
-    """
-    offsets = [0]
-    for line in text.splitlines(keepends=True):
-        offsets.append(offsets[-1] + len(line))
-    return offsets
 
 
 def _draws_a_figure(
