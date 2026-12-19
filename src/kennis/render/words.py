@@ -296,16 +296,20 @@ def conversion_cost(cents: float | None) -> str:
     return f"${cents / 100.0:.2f}"
 
 
-def conversion_repairs(count: int) -> str:
-    """How many ligature repairs a conversion made, as a person reads it.
+def conversion_repairs(ligatures: int, symbols: int = 0) -> str:
+    """The ligatures a conversion repaired and the maths symbols it
+    restored (#776), as a person reads them.
 
-    Nothing at all when there were none, which is the ordinary case: a
+    Nothing at all for a count of none, which is the ordinary case: a
     `0 ligatures repaired` on every add would be noise, and the absence of
     the phrase is itself the good news.
     """
-    if count <= 0:
-        return ""
-    return f"{count} ligature{'s' if count != 1 else ''} repaired"
+    said = []
+    if ligatures > 0:
+        said.append(f"{ligatures} ligature{'s' if ligatures != 1 else ''} repaired")
+    if symbols > 0:
+        said.append(f"{symbols} symbol{'s' if symbols != 1 else ''} restored")
+    return ", ".join(said)
 
 
 def index_state(outcome: IndexOutcome, chunk_count: int) -> str:

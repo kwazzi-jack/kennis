@@ -21,6 +21,7 @@ from kennis.engine.events import (
     NoPagesDiscovered,
     PageIncomplete,
     PassagesCutShort,
+    SymbolsUnnamed,
     TitleDotStripped,
 )
 from kennis.render.diagnostics import describe_diagnostic
@@ -51,6 +52,7 @@ EVERY_CONDITION: tuple[DiagnosticDetail, ...] = (
         url="https://kb.example.org/specs",
         doubts=("1 figure was drawn by the page's JavaScript and is not in the note",),
     ),
+    SymbolsUnnamed(path="paper.pdf", count=2),
 )
 
 

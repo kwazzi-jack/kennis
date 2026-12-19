@@ -59,6 +59,8 @@ class CountingConverter:
             front_page={path: f"front of {path.stem}" for path in paths},
             stamps={path: f"stamp of {path.stem}" for path in paths},
             repairs={path: 2 for path in paths},
+            symbols_restored={path: 3 for path in paths},
+            symbols_unnamed={path: 1 for path in paths},
         )
 
 
@@ -91,6 +93,8 @@ def test_the_same_content_is_converted_once(tmp_path: Path):
     assert batch.front_page == {again: "front of paper"}
     assert batch.stamps == {again: "stamp of paper"}
     assert batch.repairs == {again: 2}
+    # A kept paper that showed U+FFFD still warns of it when it is added again.
+    assert (batch.symbols_restored, batch.symbols_unnamed) == ({again: 3}, {again: 1})
 
 
 def test_only_what_is_not_kept_reaches_the_converter(tmp_path: Path):
@@ -297,9 +301,11 @@ def test_an_add_from_a_kept_conversion_says_so(
 
     assert inner.converted == [source]
     assert first.exit_code == 0 and again.exit_code == 0, again.output
-    assert "kept" not in first.output
+    assert "conversion kept at" not in first.output
     assert "conversion kept at" in again.output
     assert "best quality" in again.output
+    # Its unnamed symbols are still warned of when the conversion was kept.
+    assert "could not be read from the PDF" in again.output
 
 
 def test_the_outcome_carries_the_kept_conversion(

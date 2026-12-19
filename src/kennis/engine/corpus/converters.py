@@ -50,12 +50,11 @@ import httpx
 
 from kennis.engine.cancelling import cancellation_asked, pause
 from kennis.engine.corpus.images import kept_images
-from kennis.engine.corpus.ligatures import (
-    repair_ligatures,
-    text_layer_vocabulary,
-)
+from kennis.engine.corpus.ligatures import repair_ligatures
 from kennis.engine.corpus.markdown import normalise_markdown
 from kennis.engine.corpus.schema import SourceFormat
+from kennis.engine.corpus.symbols import restore_symbols
+from kennis.engine.corpus.textlayer import TextLayer, read_text_layer
 from kennis.engine.errors import (
     ConversionFailed,
     ConverterRefused,
@@ -100,6 +99,10 @@ class ConversionBatch:
     # it is a direct measure of how badly a converter handled this document -
     # the number that would have shown concern #135 the day it appeared.
     repairs: dict[Path, int] = field(default_factory=dict)
+    # Maths symbols named from the PDF's fonts where MinerU kept a control
+    # character, and the runs nothing named, written as U+FFFD (#776).
+    symbols_restored: dict[Path, int] = field(default_factory=dict)
+    symbols_unnamed: dict[Path, int] = field(default_factory=dict)
     # The images each document's markdown links, by the name the markdown
     # links them under (`images.kept_images`). Carried out of the run's
     # temporary directory for the same reason `front_page` is: nothing else
@@ -352,6 +355,26 @@ def failed_on_graphics_card(reason: str, device: Device) -> bool:
     return device != "cpu" and _GRAPHICS_FAULT.search(reason) is not None
 
 
+@dataclass(slots=True)
+class _Repairs:
+    """What `MineruConverter._repair` did, per document."""
+
+    ligatures: dict[Path, int] = field(default_factory=dict)
+    symbols_restored: dict[Path, int] = field(default_factory=dict)
+    symbols_unnamed: dict[Path, int] = field(default_factory=dict)
+
+
+def _text_layer_of(path: Path) -> TextLayer:
+    """The PDF's text layer, or an empty one for a document that has none
+    or whose text layer cannot be read."""
+    if path.suffix.lower() != ".pdf":
+        return TextLayer(vocabulary=frozenset())
+    try:
+        return read_text_layer(path)
+    except Exception:
+        return TextLayer(vocabulary=frozenset())
+
+
 class MineruConverter:
     """The local binary-document converter."""
 
@@ -438,7 +461,9 @@ class MineruConverter:
             stamps=stamps,
             failure_reason=reason,
             graphics_fault=on_card,
-            repairs=repairs,
+            repairs=repairs.ligatures,
+            symbols_restored=repairs.symbols_restored,
+            symbols_unnamed=repairs.symbols_unnamed,
             images=images,
         )
 
@@ -458,9 +483,7 @@ class MineruConverter:
             )
         return said
 
-    def _finish(
-        self, markdown: dict[Path, str]
-    ) -> tuple[dict[Path, str], dict[Path, int]]:
+    def _finish(self, markdown: dict[Path, str]) -> tuple[dict[Path, str], _Repairs]:
         """Everything done to MinerU's markdown before it is stored.
 
         MinerU 4's own markup goes first, then normalisation, because the
@@ -473,29 +496,33 @@ class MineruConverter:
         }
         return normalised, self._repair(normalised)
 
-    def _repair(self, markdown: dict[Path, str]) -> dict[Path, int]:
-        """Repair ligature damage in place, and report how much there was.
+    def _repair(self, markdown: dict[Path, str]) -> _Repairs:
+        """Repair, in place, what MinerU's reading of the text layer damaged,
+        and report how much there was.
 
-        Only PDFs: the reference is the document's own text layer, and there
-        is no text layer to read in a DOCX or a spreadsheet. A document whose
-        text layer cannot be read at all yields no vocabulary and so no
-        repairs, which is the right answer rather than an error - a scanned
-        paper has no reference and must not be rewritten from an empty one.
+        Both repairs read the PDF's own text layer, once. Symbols go first,
+        so that a word holding a control character is whole when the
+        ligature repair looks it up. A document with no text layer to read -
+        a DOCX, a spreadsheet, a scanned paper - still has any control
+        character written as U+FFFD, which nothing names: left in, it draws
+        as nothing and splits a line where Python splits lines (#769).
+
+        Ligatures are repaired only from a vocabulary: a scanned paper has
+        no reference and must not be rewritten from an empty one.
         """
-        if not self.repair_ligatures:
-            return {}
-        counts: dict[Path, int] = {}
+        repairs = _Repairs()
         for path, text in markdown.items():
-            if path.suffix.lower() != ".pdf":
-                continue
-            try:
-                vocabulary = text_layer_vocabulary(path)
-            except Exception:
-                continue
-            if not vocabulary:
-                continue
-            markdown[path], counts[path] = repair_ligatures(text, vocabulary)
-        return counts
+            layer = _text_layer_of(path)
+            restored = restore_symbols(text, layer)
+            text = restored.text
+            if restored.restored:
+                repairs.symbols_restored[path] = restored.restored
+            if restored.unnamed:
+                repairs.symbols_unnamed[path] = restored.unnamed
+            if self.repair_ligatures and layer.vocabulary:
+                text, repairs.ligatures[path] = repair_ligatures(text, layer.vocabulary)
+            markdown[path] = text
+        return repairs
 
     def _run(
         self,

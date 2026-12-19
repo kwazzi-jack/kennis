@@ -343,6 +343,15 @@ def test_repairs_are_reported_with_their_count():
     assert conversion_repairs(77) == "77 ligatures repaired"
 
 
+def test_restored_symbols_are_reported_beside_the_ligatures():
+    """Maths symbols named from the PDF's fonts (#776)."""
+    from kennis.render.words import conversion_repairs
+
+    assert conversion_repairs(0, 0) == ""
+    assert conversion_repairs(0, 1) == "1 symbol restored"
+    assert conversion_repairs(2, 12) == "2 ligatures repaired, 12 symbols restored"
+
+
 # ---------------------------------------------------------------------------
 # What became of the index after a note was remembered
 # ---------------------------------------------------------------------------

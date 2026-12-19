@@ -2752,7 +2752,7 @@ def added_headline(added: int, report: AddReport) -> str:
     number used to be.
     """
     priced = conversion_cost(report.cost_cents)
-    repaired = conversion_repairs(report.repairs)
+    repaired = conversion_repairs(report.repairs, report.symbols_restored)
     return (
         f"Added {count_of(added, 'document')}"
         + (f", {priced}" if priced else "")

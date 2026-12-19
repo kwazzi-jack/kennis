@@ -40,10 +40,7 @@ text that was correct. Concerns #151, #153.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Final
-
-import pypdfium2
 
 # A token is alphabetic with internal hyphens or apostrophes. Numbers,
 # symbols and LaTeX are not words and are never touched.
@@ -82,30 +79,18 @@ _LIGATURE_LETTERS: Final = "fil"
 _MINIMUM_LENGTH: Final = 4
 
 
-def text_layer_vocabulary(pdf_path: Path) -> frozenset[str]:
-    """Every word the PDF's own text layer contains, lower-cased.
+def page_words(text: str) -> set[str]:
+    """The words of one page of the text layer, lower-cased, for the
+    vocabulary `textlayer.read_text_layer` gathers.
 
-    Streamed page by page: the word set is what is kept, never the whole
-    text. Both the joined form and its halves are kept, because a half is
-    often a real word elsewhere in the same document.
-
-    **Closed explicitly.** A `PdfDocument` sits in a reference cycle, so
-    an unclosed one holds the file until a collection happens to run -
-    in the window, for as long as it is open, and on Windows the source
-    cannot be moved meanwhile. One that reaches exit is listed on stderr
-    by pypdfium2, after a `corpus add` that succeeded. Closing the
-    document closes its pages and text pages with it.
+    Both the joined form and its halves are kept, because a half is often a
+    real word elsewhere in the same document.
     """
-    words: set[str] = set()
-    with pypdfium2.PdfDocument(pdf_path) as document:
-        for page in document:
-            text = page.get_textpage().get_text_range()
-            words.update(match.group().lower() for match in _TOKEN.finditer(text))
-            words.update(
-                match.group().lower()
-                for match in _TOKEN.finditer(_BREAKS.sub("", text))
-            )
-    return frozenset(words)
+    words = {match.group().lower() for match in _TOKEN.finditer(text)}
+    words.update(
+        match.group().lower() for match in _TOKEN.finditer(_BREAKS.sub("", text))
+    )
+    return words
 
 
 def repair_ligatures(text: str, vocabulary: frozenset[str]) -> tuple[str, int]:

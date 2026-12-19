@@ -89,6 +89,8 @@ class KeptConversions:
                         "front_page": batch.front_page.get(path, ""),
                         "stamps": batch.stamps.get(path, ""),
                         "repairs": batch.repairs.get(path, 0),
+                        "symbols_restored": batch.symbols_restored.get(path, 0),
+                        "symbols_unnamed": batch.symbols_unnamed.get(path, 0),
                         "images": {
                             name: base64.b64encode(content).decode("ascii")
                             for name, content in batch.images.get(path, {}).items()
@@ -118,6 +120,21 @@ class KeptConversions:
             repairs={
                 **{path: int(entry["repairs"]) for path, entry in kept.items()},
                 **batch.repairs,
+            },
+            # An entry kept before #776 named no symbols: zero of each.
+            symbols_restored={
+                **{
+                    path: int(entry.get("symbols_restored", 0))
+                    for path, entry in kept.items()
+                },
+                **batch.symbols_restored,
+            },
+            symbols_unnamed={
+                **{
+                    path: int(entry.get("symbols_unnamed", 0))
+                    for path, entry in kept.items()
+                },
+                **batch.symbols_unnamed,
             },
             images={
                 **{

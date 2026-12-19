@@ -23,6 +23,7 @@ from kennis.engine.events import (
     NoPagesDiscovered,
     PageIncomplete,
     PassagesCutShort,
+    SymbolsUnnamed,
     TitleDotStripped,
 )
 
@@ -88,6 +89,11 @@ def describe_diagnostic(detail: DiagnosticDetail) -> str:
         case PageIncomplete(url=url, doubts=doubts):
             return f"the note from '{url}' may not be the whole page: " + "; ".join(
                 doubts
+            )
+        case SymbolsUnnamed(path=path, count=count):
+            return (
+                f"{count} symbol{'s' if count != 1 else ''} in '{path}' could not "
+                "be read from the PDF and show as the replacement mark U+FFFD"
             )
 
 

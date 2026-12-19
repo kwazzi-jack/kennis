@@ -133,6 +133,10 @@ dependencies = [
     # it; its telemetry is turned off by `kennis/telemetry.py` (#687).
     "mineru>=4.2.3,<5",
     "trafilatura>=2.4,<3",
+    # A PDF font's own glyph names and pypdf's table of 17,000 of them,
+    # TeX's included: how a maths symbol MinerU keeps as a control character
+    # is named (#776). MinerU brings it already.
+    "pypdf>=7.1,<8",
 ]
 
 [project.optional-dependencies]

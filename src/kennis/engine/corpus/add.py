@@ -129,6 +129,7 @@ from kennis.engine.events import (
     PageIncomplete,
     Progress,
     Severity,
+    SymbolsUnnamed,
     TitleDotStripped,
 )
 from kennis.engine.groups import checked_group, checked_project, group_directory
@@ -308,6 +309,8 @@ class AddReport:
     cost_cents: float | None = None
     # Ligature repairs made while converting. Zero is the ordinary case.
     repairs: int = 0
+    # Maths symbols named from the PDF's fonts while converting (#776).
+    symbols_restored: int = 0
 
     @property
     def counts(self) -> dict[Outcome, int]:
@@ -400,6 +403,8 @@ class _Plan:
     cost_cents: float | None = None
     # Ligature repairs made across the batch. Concern #151.
     repairs: int = 0
+    # Maths symbols restored across the batch (#776).
+    symbols_restored: int = 0
     # The documents answered from a kept conversion, keyed as `converted`.
     reused: dict[Path, ReusedConversion] = field(default_factory=dict)
 
@@ -500,6 +505,7 @@ def add_notes(
         elapsed_seconds=time.monotonic() - started_at,
         cost_cents=plan.cost_cents,
         repairs=plan.repairs,
+        symbols_restored=plan.symbols_restored,
     )
     sink.emit(
         OperationFinished(
@@ -852,6 +858,14 @@ def _plan_binaries(
                 prepared_images=batch.images.get(path),
             )
             plan.front_page[path] = batch.front_page.get(path, "")
+            unnamed = batch.symbols_unnamed.get(path, 0)
+            if unnamed:
+                sink.emit(
+                    Diagnostic(
+                        severity=Severity.WARNING,
+                        detail=SymbolsUnnamed(path=str(path), count=unnamed),
+                    )
+                )
             plan.stamps[path] = batch.stamps.get(path, "")
             kept_at = batch.kept_at.get(path)
             if kept_at is not None:
@@ -863,6 +877,7 @@ def _plan_binaries(
         if batch.cost_cents is not None:
             plan.cost_cents = (plan.cost_cents or 0.0) + batch.cost_cents
         plan.repairs += sum(batch.repairs.values())
+        plan.symbols_restored += sum(batch.symbols_restored.values())
         sink.emit(Progress(operation="add", completed=number, total=len(runs)))
     return plan
 
@@ -1033,6 +1048,7 @@ def add_literature(
         elapsed_seconds=time.monotonic() - started_at,
         cost_cents=plan.cost_cents,
         repairs=plan.repairs,
+        symbols_restored=plan.symbols_restored,
     )
     sink.emit(
         OperationFinished(
