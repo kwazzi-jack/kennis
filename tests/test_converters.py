@@ -733,9 +733,9 @@ def a_hyphenated_pdf(path: Path) -> Path:
 
 
 def test_the_vocabulary_joins_words_broken_across_a_line(tmp_path: Path):
-    from kennis.engine.corpus.ligatures import text_layer_vocabulary
+    from kennis.engine.corpus.textlayer import read_text_layer
 
-    vocabulary = text_layer_vocabulary(a_hyphenated_pdf(tmp_path / "broken.pdf"))
+    vocabulary = read_text_layer(a_hyphenated_pdf(tmp_path / "broken.pdf")).vocabulary
 
     assert "numerical" in vocabulary
     # The halves are kept too: a half is often a real word elsewhere.
@@ -751,7 +751,7 @@ def test_the_vocabulary_closes_the_pdf_it_read(
     closing the document closes its pages and text pages with it."""
     import pypdfium2
 
-    from kennis.engine.corpus.ligatures import text_layer_vocabulary
+    from kennis.engine.corpus.textlayer import read_text_layer
 
     opened: list[pypdfium2.PdfDocument] = []
     original = pypdfium2.PdfDocument
@@ -762,7 +762,7 @@ def test_the_vocabulary_closes_the_pdf_it_read(
         return document
 
     monkeypatch.setattr(pypdfium2, "PdfDocument", recording)
-    text_layer_vocabulary(a_hyphenated_pdf(tmp_path / "broken.pdf"))
+    read_text_layer(a_hyphenated_pdf(tmp_path / "broken.pdf"))
 
     [document] = opened
     assert document.raw is None
@@ -791,8 +791,8 @@ def test_reading_the_vocabulary_leaves_nothing_for_exit_to_close(tmp_path: Path)
             "-c",
             "import gc, sys, weakref; from pathlib import Path; gc.disable();"
             "anchor = type('Anchor', (), {})(); weakref.finalize(anchor, int);"
-            "from kennis.engine.corpus.ligatures import text_layer_vocabulary;"
-            "text_layer_vocabulary(Path(sys.argv[1]))",
+            "from kennis.engine.corpus.textlayer import read_text_layer;"
+            "read_text_layer(Path(sys.argv[1]))",
             str(pdf),
         ],
         stdin=subprocess.DEVNULL,
@@ -835,12 +835,32 @@ def test_the_repair_can_be_switched_off(tmp_path: Path):
     pdf = a_hyphenated_pdf(tmp_path / "paper.pdf")
     damaged = {pdf: "the efects differ"}
 
-    assert off._repair(dict(damaged)) == {}
+    assert off._repair(dict(damaged)).ligatures == {}
 
     repaired = dict(damaged)
     counts = on._repair(repaired)
-    assert counts == {pdf: 1}
+    assert counts.ligatures == {pdf: 1}
     assert repaired[pdf] == "the effects differ"
+
+
+def test_a_converted_pdf_has_its_dropped_symbols_named(tmp_path: Path):
+    """Through the converter's own repair, so the symbols are restored on
+    the way into the corpus and not only by the function on its own (#776),
+    and before the ligature repair, which then sees whole words."""
+    from kennis.engine.corpus.converters import MineruConverter
+    from misreporting_pdf import a_misreporting_pdf
+
+    pdf = a_misreporting_pdf(
+        tmp_path / "paper.pdf",
+        [("Helvetica", "the number of polarisations, `t the integration time")],
+        {"Helvetica": {16: "Delta1"}},
+    )
+    converted = {pdf: "polarisations, \x10t the integration time \x11"}
+
+    counts = MineruConverter(repair_ligatures=False)._repair(converted)
+
+    assert converted[pdf] == "polarisations, \u2206t the integration time \ufffd"
+    assert (counts.symbols_restored, counts.symbols_unnamed) == ({pdf: 1}, {pdf: 1})
 
 
 # ---------------------------------------------------------------------------

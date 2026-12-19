@@ -329,6 +329,7 @@ def add_in_groups(
         elapsed_seconds=sum(report.elapsed_seconds for report in reports),
         cost_cents=sum(costs) if costs else None,
         repairs=sum(report.repairs for report in reports),
+        symbols_restored=sum(report.symbols_restored for report in reports),
     )
 
 

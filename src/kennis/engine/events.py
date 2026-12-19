@@ -220,6 +220,20 @@ class PageIncomplete:
     doubts: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class SymbolsUnnamed:
+    """A converted PDF held characters nothing could name (#776).
+
+    The converter kept a control character where the page draws a symbol,
+    and neither the PDF's fonts nor the words beside it said which; each is
+    in the note as U+FFFD, so the place is visible and searchable.
+    """
+
+    code: ClassVar[str] = "symbols-unnamed"
+    path: str
+    count: int
+
+
 # Every condition the engine can report that is not an item's outcome.
 # A union rather than a string, so a front end switches on the condition
 # and supplies its own words, and mypy tells whoever adds a seventh that
@@ -235,6 +249,7 @@ type DiagnosticDetail = (
     | NoPagesDiscovered
     | PassagesCutShort
     | PageIncomplete
+    | SymbolsUnnamed
 )
 
 
