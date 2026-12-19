@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from annotating import ANNOTATIONS
 from kennis.engine.annotations import read_annotations
 from kennis.engine.context.bundle import init_bundle
+from kennis.gui.responses import REVISION_HEADER
 from test_cli_tags import PAPER_ID, SOLVING, run
 from test_gui_tags import corpus, fields_of, opened, page_of
 
@@ -144,6 +145,27 @@ def test_a_selection_is_annotated_with_its_tags_and_comment(corpus: Path) -> Non
     assert annotation.selector is not None
     assert annotation.selector.exact == "gains were solved for"
     assert git_subject(corpus).startswith("tag(corpus)")
+
+
+def test_an_annotation_made_here_answers_with_the_revision_it_left(
+    corpus: Path,
+) -> None:
+    """As a tag made here does (#774): the tab must not take its own
+    annotation for something else changing the corpus."""
+    client = opened()
+    before = client.get("/revision").json()["revision"]
+    dialog = located(client, PAPER_PAGE, SOLVING)
+    form = dialog.select_one("form.annotate")
+    assert form is not None, dialog.get_text()
+
+    status, text, headers = submitted(
+        client, form, PAPER_PAGE, tags="calibration", comment="Read again."
+    )
+
+    after = client.get("/revision").json()["revision"]
+    assert status == 200, text
+    assert after != before
+    assert headers[REVISION_HEADER.lower()] == after
 
 
 def test_a_comment_alone_is_kept(corpus: Path) -> None:
