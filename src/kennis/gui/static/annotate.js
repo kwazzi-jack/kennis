@@ -79,7 +79,9 @@
     return widened;
   }
 
-  // The document's text within `range`, block by block.
+  // The document's text within `range`, its blocks joined by a blank line
+  // as the browser's own copy joins them. Text in no block is the space
+  // the page puts between blocks, not the document's.
   function textOf(range) {
     var pieces = [];
     var lastBlock = null;
@@ -87,14 +89,43 @@
       ? range.commonAncestorContainer.parentElement
       : range.commonAncestorContainer).forEach(function (node) {
       if (!range.intersectsNode(node)) { return; }
+      var block = blockOf(node);
+      if (!block) { return; }
       var from = node === range.startContainer ? range.startOffset : 0;
       var to = node === range.endContainer ? range.endOffset : node.data.length;
-      var block = blockOf(node);
-      if (lastBlock && block !== lastBlock) { pieces.push("\n"); }
+      if (lastBlock && block !== lastBlock) { pieces.push("\n\n"); }
       lastBlock = block;
       pieces.push(node.data.slice(from, to));
     });
     return pieces.join("");
+  }
+
+  // `range` ended where its selected text ends (#775). A triple-click, or a
+  // drag past a line's end, ends the selection at the start of the next
+  // block: the browser's copy then carries the break as two newlines, and
+  // Annotate names a block the reader did not choose. Only when none of
+  // that block's text is selected, so an end inside typeset maths - whose
+  // drawing is text from the block's start - is left to `widenedOverMaths`.
+  function endedAtItsText(range) {
+    var text = article();
+    if (!text || !text.contains(range.endContainer)) { return range; }
+    var ending = blockOf(range.endContainer);
+    if (ending) {
+      var lead = document.createRange();
+      lead.setStart(ending, 0);
+      lead.setEnd(range.endContainer, range.endOffset);
+      if (lead.toString() !== "") { return range; }
+    }
+    var last = null;
+    textNodesOf(text).forEach(function (node) {
+      if (!range.intersectsNode(node) || !blockOf(node) || blockOf(node) === ending) { return; }
+      var from = node === range.startContainer ? range.startOffset : 0;
+      if (from < node.data.length) { last = node; }
+    });
+    if (!last) { return range; }
+    var ended = range.cloneRange();
+    ended.setEnd(last, last.data.length);
+    return ended;
   }
 
   function hide() {
@@ -109,6 +140,14 @@
       return;
     }
     var range = selection.getRangeAt(0);
+    var ended = endedAtItsText(range);
+    if (ended.compareBoundaryPoints(Range.END_TO_END, range) !== 0) {
+      // Put back as the selection, so the browser's own copy ends there
+      // too. The change this makes finds nothing more to move.
+      selection.removeAllRanges();
+      selection.addRange(ended);
+      range = ended;
+    }
     var first = blockOf(range.startContainer);
     var last = blockOf(range.endContainer);
     if (!first || !last || !range.toString().trim()) { hide(); return; }
