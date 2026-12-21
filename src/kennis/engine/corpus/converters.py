@@ -49,6 +49,7 @@ from typing import Any, Final, Literal, Protocol, runtime_checkable
 import httpx
 
 from kennis.engine.cancelling import cancellation_asked, pause
+from kennis.engine.corpus.headings import rejoin_headings
 from kennis.engine.corpus.images import kept_images
 from kennis.engine.corpus.ligatures import repair_ligatures
 from kennis.engine.corpus.markdown import normalise_markdown
@@ -103,6 +104,8 @@ class ConversionBatch:
     # character, and the runs nothing named, written as U+FFFD (#776).
     symbols_restored: dict[Path, int] = field(default_factory=dict)
     symbols_unnamed: dict[Path, int] = field(default_factory=dict)
+    # Headings MinerU read as letter-spaced small capitals, rejoined (#776).
+    headings_rejoined: dict[Path, int] = field(default_factory=dict)
     # The images each document's markdown links, by the name the markdown
     # links them under (`images.kept_images`). Carried out of the run's
     # temporary directory for the same reason `front_page` is: nothing else
@@ -362,6 +365,7 @@ class _Repairs:
     ligatures: dict[Path, int] = field(default_factory=dict)
     symbols_restored: dict[Path, int] = field(default_factory=dict)
     symbols_unnamed: dict[Path, int] = field(default_factory=dict)
+    headings_rejoined: dict[Path, int] = field(default_factory=dict)
 
 
 def _text_layer_of(path: Path) -> TextLayer:
@@ -464,6 +468,7 @@ class MineruConverter:
             repairs=repairs.ligatures,
             symbols_restored=repairs.symbols_restored,
             symbols_unnamed=repairs.symbols_unnamed,
+            headings_rejoined=repairs.headings_rejoined,
             images=images,
         )
 
@@ -509,6 +514,8 @@ class MineruConverter:
 
         Ligatures are repaired only from a vocabulary: a scanned paper has
         no reference and must not be rewritten from an empty one.
+        Letter-spaced headings are rejoined last, from whole words, with the
+        same vocabulary keeping a word of the paper whole (#776).
         """
         repairs = _Repairs()
         for path, text in markdown.items():
@@ -521,6 +528,9 @@ class MineruConverter:
                 repairs.symbols_unnamed[path] = restored.unnamed
             if self.repair_ligatures and layer.vocabulary:
                 text, repairs.ligatures[path] = repair_ligatures(text, layer.vocabulary)
+            text, rejoined = rejoin_headings(text, layer.vocabulary)
+            if rejoined:
+                repairs.headings_rejoined[path] = rejoined
             markdown[path] = text
         return repairs
 

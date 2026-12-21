@@ -91,6 +91,7 @@ class KeptConversions:
                         "repairs": batch.repairs.get(path, 0),
                         "symbols_restored": batch.symbols_restored.get(path, 0),
                         "symbols_unnamed": batch.symbols_unnamed.get(path, 0),
+                        "headings_rejoined": batch.headings_rejoined.get(path, 0),
                         "images": {
                             name: base64.b64encode(content).decode("ascii")
                             for name, content in batch.images.get(path, {}).items()
@@ -135,6 +136,13 @@ class KeptConversions:
                     for path, entry in kept.items()
                 },
                 **batch.symbols_unnamed,
+            },
+            headings_rejoined={
+                **{
+                    path: int(entry.get("headings_rejoined", 0))
+                    for path, entry in kept.items()
+                },
+                **batch.headings_rejoined,
             },
             images={
                 **{

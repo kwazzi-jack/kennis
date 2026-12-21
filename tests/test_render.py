@@ -352,6 +352,14 @@ def test_restored_symbols_are_reported_beside_the_ligatures():
     assert conversion_repairs(2, 12) == "2 ligatures repaired, 12 symbols restored"
 
 
+def test_rejoined_headings_are_reported_after_the_symbols():
+    """Letter-spaced headings rejoined (#776)."""
+    from kennis.render.words import conversion_repairs
+
+    assert conversion_repairs(0, 0, 1) == "1 heading rejoined"
+    assert conversion_repairs(1, 0, 3) == "1 ligature repaired, 3 headings rejoined"
+
+
 # ---------------------------------------------------------------------------
 # What became of the index after a note was remembered
 # ---------------------------------------------------------------------------

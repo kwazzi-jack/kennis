@@ -1791,6 +1791,7 @@ dependencies = [
     { name = "tomlkit" },
     { name = "trafilatura" },
     { name = "uvicorn" },
+    { name = "wordninja" },
 ]
 
 [package.optional-dependencies]
@@ -1860,6 +1861,7 @@ requires-dist = [
     { name = "tomlkit", specifier = ">=0.13,<0.15" },
     { name = "trafilatura", specifier = ">=2.4,<3" },
     { name = "uvicorn", specifier = ">=0.30,<0.54" },
+    { name = "wordninja", specifier = ">=2.0,<3" },
 ]
 provides-extras = ["mcp"]
 
@@ -4960,6 +4962,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/1a/e4/f0f252c65f9bf7c40
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bd/df/5593480bc1e932eeae28e4fa182ab68174edd0d77409ced3b6491d02d1d5/win32_setctime-1.2.1-py3-none-any.whl", hash = "sha256:a9edc685b35414bec69392c866ed82456ad125ac4a6a4b703ec1d8b462d4f477", size = 4215, upload-time = "2026-10-25T18:21:30.939Z" },
 ]
+
+[[package]]
+name = "wordninja"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/15/abe4af50f4be92b60c25e43c1c64d08453b51e46c32981d80b3aebec0260/wordninja-2.0.0.tar.gz", hash = "sha256:1a1cc7ec146ad19d6f71941ee82aef3d31221700f0d8bf844136cf8df79d281a", size = 541572, upload-time = "2019-08-10T02:16:54.944Z" }
 
 [[package]]
 name = "wrapt"

@@ -843,6 +843,23 @@ def test_the_repair_can_be_switched_off(tmp_path: Path):
     assert repaired[pdf] == "the effects differ"
 
 
+def test_a_converted_pdf_has_its_letter_spaced_headings_rejoined(tmp_path: Path):
+    """Through the converter's own repair (#776), with the PDF's words
+    keeping a name the English word list would split."""
+    from kennis.engine.corpus.converters import MineruConverter
+    from misreporting_pdf import a_misreporting_pdf
+
+    pdf = a_misreporting_pdf(
+        tmp_path / "paper.pdf", [("Helvetica", "The MIGHTEE survey data")], {}
+    )
+    converted = {pdf: "## T H E M I G H T E E DATA\n\nThe MIGHTEE survey data.\n"}
+
+    counts = MineruConverter()._repair(converted)
+
+    assert converted[pdf] == "## THE MIGHTEE DATA\n\nThe MIGHTEE survey data.\n"
+    assert counts.headings_rejoined == {pdf: 1}
+
+
 def test_a_converted_pdf_has_its_dropped_symbols_named(tmp_path: Path):
     """Through the converter's own repair, so the symbols are restored on
     the way into the corpus and not only by the function on its own (#776),

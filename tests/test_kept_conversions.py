@@ -61,6 +61,7 @@ class CountingConverter:
             repairs={path: 2 for path in paths},
             symbols_restored={path: 3 for path in paths},
             symbols_unnamed={path: 1 for path in paths},
+            headings_rejoined={path: 4 for path in paths},
         )
 
 
@@ -95,6 +96,7 @@ def test_the_same_content_is_converted_once(tmp_path: Path):
     assert batch.repairs == {again: 2}
     # A kept paper that showed U+FFFD still warns of it when it is added again.
     assert (batch.symbols_restored, batch.symbols_unnamed) == ({again: 3}, {again: 1})
+    assert batch.headings_rejoined == {again: 4}
 
 
 def test_only_what_is_not_kept_reaches_the_converter(tmp_path: Path):

@@ -296,9 +296,10 @@ def conversion_cost(cents: float | None) -> str:
     return f"${cents / 100.0:.2f}"
 
 
-def conversion_repairs(ligatures: int, symbols: int = 0) -> str:
-    """The ligatures a conversion repaired and the maths symbols it
-    restored (#776), as a person reads them.
+def conversion_repairs(ligatures: int, symbols: int = 0, headings: int = 0) -> str:
+    """The ligatures a conversion repaired, the maths symbols it restored
+    and the letter-spaced headings it rejoined (#776), as a person reads
+    them.
 
     Nothing at all for a count of none, which is the ordinary case: a
     `0 ligatures repaired` on every add would be noise, and the absence of
@@ -309,6 +310,8 @@ def conversion_repairs(ligatures: int, symbols: int = 0) -> str:
         said.append(f"{ligatures} ligature{'s' if ligatures != 1 else ''} repaired")
     if symbols > 0:
         said.append(f"{symbols} symbol{'s' if symbols != 1 else ''} restored")
+    if headings > 0:
+        said.append(f"{headings} heading{'s' if headings != 1 else ''} rejoined")
     return ", ".join(said)
 
 

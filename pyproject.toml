@@ -137,6 +137,10 @@ dependencies = [
     # TeX's included: how a maths symbol MinerU keeps as a control character
     # is named (#776). MinerU brings it already.
     "pypdf>=7.1,<8",
+    # Splits a heading MinerU read as letter-spaced small capitals
+    # ("DATA AVA I L A B I L I T Y") back into words (#776): pure Python,
+    # no dependencies, a 0.5 MB English word list.
+    "wordninja>=2.0,<3",
 ]
 
 [project.optional-dependencies]
@@ -230,7 +234,7 @@ warn_unreachable = true
 # the sanctioned way to say it: the project rule forbids `# type: ignore`,
 # which would silence a line rather than name a dependency.
 [[tool.mypy.overrides]]
-module = ["bm25s.*", "citeproc", "citeproc.*", "pypdfium2.*"]
+module = ["bm25s.*", "citeproc", "citeproc.*", "pypdfium2.*", "wordninja"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
