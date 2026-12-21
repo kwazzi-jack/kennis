@@ -330,6 +330,7 @@ def add_in_groups(
         cost_cents=sum(costs) if costs else None,
         repairs=sum(report.repairs for report in reports),
         symbols_restored=sum(report.symbols_restored for report in reports),
+        headings_rejoined=sum(report.headings_rejoined for report in reports),
     )
 
 

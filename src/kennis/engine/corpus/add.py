@@ -311,6 +311,8 @@ class AddReport:
     repairs: int = 0
     # Maths symbols named from the PDF's fonts while converting (#776).
     symbols_restored: int = 0
+    # Letter-spaced headings rejoined while converting (#776).
+    headings_rejoined: int = 0
 
     @property
     def counts(self) -> dict[Outcome, int]:
@@ -405,6 +407,8 @@ class _Plan:
     repairs: int = 0
     # Maths symbols restored across the batch (#776).
     symbols_restored: int = 0
+    # Letter-spaced headings rejoined across the batch (#776).
+    headings_rejoined: int = 0
     # The documents answered from a kept conversion, keyed as `converted`.
     reused: dict[Path, ReusedConversion] = field(default_factory=dict)
 
@@ -506,6 +510,7 @@ def add_notes(
         cost_cents=plan.cost_cents,
         repairs=plan.repairs,
         symbols_restored=plan.symbols_restored,
+        headings_rejoined=plan.headings_rejoined,
     )
     sink.emit(
         OperationFinished(
@@ -878,6 +883,7 @@ def _plan_binaries(
             plan.cost_cents = (plan.cost_cents or 0.0) + batch.cost_cents
         plan.repairs += sum(batch.repairs.values())
         plan.symbols_restored += sum(batch.symbols_restored.values())
+        plan.headings_rejoined += sum(batch.headings_rejoined.values())
         sink.emit(Progress(operation="add", completed=number, total=len(runs)))
     return plan
 
@@ -1049,6 +1055,7 @@ def add_literature(
         cost_cents=plan.cost_cents,
         repairs=plan.repairs,
         symbols_restored=plan.symbols_restored,
+        headings_rejoined=plan.headings_rejoined,
     )
     sink.emit(
         OperationFinished(

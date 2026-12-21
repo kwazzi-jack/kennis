@@ -125,7 +125,9 @@ def report_add(
     # is a property of what just happened, and a separate line would give a
     # free local conversion a blank where a number used to be.
     priced = conversion_cost(report.cost_cents)
-    repaired = conversion_repairs(report.repairs, report.symbols_restored)
+    repaired = conversion_repairs(
+        report.repairs, report.symbols_restored, report.headings_rejoined
+    )
     updated = counts.get(Outcome.CHANGED, 0)
     display.operation(
         "Added",
